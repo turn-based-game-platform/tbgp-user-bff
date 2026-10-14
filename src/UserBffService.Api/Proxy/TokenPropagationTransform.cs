@@ -9,7 +9,7 @@ namespace TurnBasedGame.UserBffService.Api.Proxy;
 /// token is resolved (and silently refreshed if near expiry) via
 /// <see cref="TokenService.GetFreshAccessTokenAsync"/>.
 /// </summary>
-public sealed class TokenPropagationTransform(TokenService tokenService) : RequestTransform
+public sealed class TokenPropagationTransform(ITokenService tokenService) : RequestTransform
 {
     public override async ValueTask ApplyAsync(RequestTransformContext context)
     {

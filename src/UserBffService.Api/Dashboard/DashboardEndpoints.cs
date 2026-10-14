@@ -22,9 +22,9 @@ public static class DashboardEndpoints
 
     private static async Task<IResult> GetDashboard(
         HttpContext httpContext,
-        TokenService tokenService,
+        ITokenService tokenService,
         IHttpClientFactory httpClientFactory,
-        IOptions<BffOptions> options,
+        IOptions<UserBffOptions> options,
         CancellationToken ct)
     {
         var sessionId = httpContext.Request.Cookies[AuthEndpoints.SessionCookieName];
@@ -62,6 +62,48 @@ public static class DashboardEndpoints
             UnavailableServices: unavailable);
 
         return Results.Ok(dto);
+    }
+
+    /// <summary>
+    /// Test seam: exposes the dashboard aggregation logic for unit tests.
+    /// </summary>
+    public static async Task<DashboardDto> BuildDashboardAsync(
+        HttpContext httpContext,
+        ITokenService tokenService,
+        IHttpClientFactory httpClientFactory,
+        IOptions<UserBffOptions> options,
+        CancellationToken ct)
+    {
+        var sessionId = httpContext.Request.Cookies[AuthEndpoints.SessionCookieName];
+        if (sessionId is null)
+        {
+            throw new InvalidOperationException("No session cookie.");
+        }
+
+        var accessToken = await tokenService.GetFreshAccessTokenAsync(sessionId, ct)
+            ?? throw new InvalidOperationException("No access token.");
+
+        var client = httpClientFactory.CreateClient("dashboard");
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+
+        var bff = options.Value;
+        var onlineTask = GetJsonAsync(client, $"{bff.IdentityUrl}/players/online", ct);
+        var conversationsTask = GetJsonAsync(client, $"{bff.ChatUrl}/conversations", ct);
+        var sessionsTask = GetJsonAsync(client, $"{bff.GameUrl}/sessions/mine", ct);
+
+        await Task.WhenAll(onlineTask, conversationsTask, sessionsTask);
+
+        var unavailable = new List<string>();
+        if (onlineTask.Result is null) unavailable.Add("identity");
+        if (conversationsTask.Result is null) unavailable.Add("chat");
+        if (sessionsTask.Result is null) unavailable.Add("game");
+
+        return new DashboardDto(
+            onlineTask.Result,
+            conversationsTask.Result,
+            sessionsTask.Result,
+            Degraded: unavailable.Count > 0,
+            UnavailableServices: unavailable);
     }
 
     private static async Task<object?> GetJsonAsync(HttpClient client, string url, CancellationToken ct)
