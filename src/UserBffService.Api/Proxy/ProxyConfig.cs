@@ -12,7 +12,7 @@ namespace TurnBasedGame.UserBffService.Api.Proxy;
 /// </summary>
 public static class ProxyConfig
 {
-    public static (IReadOnlyList<RouteConfig> Routes, IReadOnlyList<ClusterConfig> Clusters) Build(BffOptions options)
+    public static (IReadOnlyList<RouteConfig> Routes, IReadOnlyList<ClusterConfig> Clusters) Build(UserBffOptions options)
     {
         var routes = new List<RouteConfig>
         {
