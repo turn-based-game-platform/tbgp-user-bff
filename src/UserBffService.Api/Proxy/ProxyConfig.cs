@@ -17,8 +17,8 @@ public static class ProxyConfig
         var routes = new List<RouteConfig>
         {
             Route("identity", "/api/players/{**catch-all}", "identity"),
-            Route("chat", "/api/conversations/{**catch-all}", "chat"),
-            Route("chat", "/api/invites/{**catch-all}", "chat"),
+            Route("chat", "/api/conversations/{**catch-all}", "chat-conversations"),
+            Route("chat", "/api/invites/{**catch-all}", "chat-invites"),
             Route("game", "/api/sessions/{**catch-all}", "game"),
             Route("notification", "/hubs/notifications", "notification"),
             // Media passthrough: strip the /media prefix (spec §6.2).
