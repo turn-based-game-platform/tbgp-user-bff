@@ -16,10 +16,10 @@ public static class ProxyConfig
     {
         var routes = new List<RouteConfig>
         {
-            Route("identity", "/api/players/{**catch-all}", "identity"),
-            Route("chat", "/api/conversations/{**catch-all}", "chat-conversations"),
-            Route("chat", "/api/invites/{**catch-all}", "chat-invites"),
-            Route("game", "/api/sessions/{**catch-all}", "game"),
+            Route("identity", "/api/players/{**catch-all}", "identity", stripPrefix: "/api"),
+            Route("chat", "/api/conversations/{**catch-all}", "chat-conversations", stripPrefix: "/api"),
+            Route("chat", "/api/invites/{**catch-all}", "chat-invites", stripPrefix: "/api"),
+            Route("game", "/api/sessions/{**catch-all}", "game", stripPrefix: "/api"),
             Route("notification", "/hubs/notifications", "notification"),
             // Media passthrough: strip the /media prefix (spec §6.2).
             Route("media", "/media/{**catch-all}", "media", stripPrefix: "/media")
