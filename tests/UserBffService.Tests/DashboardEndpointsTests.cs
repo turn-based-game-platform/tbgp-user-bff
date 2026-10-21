@@ -55,16 +55,20 @@ public sealed class DashboardEndpointsTests
         tokenService.GetFreshAccessTokenAsync("session-1", Arg.Any<CancellationToken>())
             .Returns("access-token");
 
+        var presence = Substitute.For<IPresenceTracker>();
+        presence.CountOnlineAsync(Arg.Any<CancellationToken>()).Returns(3L);
+
         var httpContext = new DefaultHttpContext();
         httpContext.Request.Headers["Cookie"] = $"{AuthEndpoints.SessionCookieName}=session-1";
 
         var dto = await DashboardEndpoints.BuildDashboardAsync(
-            httpContext, tokenService, factory, Microsoft.Extensions.Options.Options.Create(Options), CancellationToken.None);
+            httpContext, tokenService, presence, factory, Microsoft.Extensions.Options.Options.Create(Options), CancellationToken.None);
 
         dto.Degraded.Should().BeTrue();
         dto.UnavailableServices.Should().Contain("chat");
         dto.UnavailableServices.Should().NotContain("identity");
         dto.UnavailableServices.Should().NotContain("game");
+        dto.OnlineCount.Should().Be(3);
     }
 
     private sealed class StubHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler

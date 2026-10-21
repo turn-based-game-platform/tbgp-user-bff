@@ -13,6 +13,7 @@ namespace TurnBasedGame.UserBffService.Api.Auth;
 public sealed class TokenService(
     OpenIddictClientService clientService,
     ISessionStore sessionStore,
+    IPresenceTracker presenceTracker,
     IOptions<UserBffOptions> options) : ITokenService
 {
     // Per-session locks guard against the refresh-token rotation race: two parallel
@@ -33,6 +34,10 @@ public sealed class TokenService(
         {
             return null;
         }
+
+        // Heartbeat: any authenticated downstream call (proxied requests and the
+        // dashboard all pass through here) refreshes the player's presence key.
+        await presenceTracker.SetOnlineAsync(session.UserId, ct);
 
         if (session.AccessTokenExpiresAtUtc > DateTimeOffset.UtcNow.Add(options.Value.RefreshWindow))
         {

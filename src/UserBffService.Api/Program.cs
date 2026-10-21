@@ -1,4 +1,5 @@
 using OpenIddict.Client;
+using Platform.Shared.Caching;
 using Platform.Shared.Web;
 using Serilog;
 using TurnBasedGame.UserBffService.Api;
@@ -27,15 +28,13 @@ try
     var bffOptions = builder.Configuration.GetSection(UserBffOptions.SectionName).Get<UserBffOptions>()
         ?? throw new InvalidOperationException("Bff configuration section is required.");
 
-    // Server-side BFF sessions in Redis (sliding expiration).
-    // Aspire injects the real connection string via ConnectionStrings:redis; the
-    // Redis:ConnectionString setting (appsettings) is the fallback for non-Aspire runs.
-    var redisConnection = builder.Configuration.GetConnectionString("redis")
-        ?? builder.Configuration["Redis:ConnectionString"]
-        ?? throw new InvalidOperationException("Redis connection string is required.");
-    builder.Services.AddStackExchangeRedisCache(options =>
-        options.Configuration = redisConnection);
+    // Shared Redis: one pooled connection serving IDistributedCache (server-side BFF
+    // sessions, sliding expiration) and IConnectionMultiplexer (sorted-set presence).
+    // Aspire injects ConnectionStrings:redis; Redis:ConnectionString (appsettings) is the
+    // non-Aspire fallback.
+    builder.Services.AddPlatformRedis(builder.Configuration);
     builder.Services.AddScoped<ISessionStore, RedisSessionStore>();
+    builder.Services.AddScoped<IPresenceTracker, PresenceTracker>();
     // Scoped: TokenService depends on the scoped OpenIddictClientService.
     builder.Services.AddScoped<ITokenService, TokenService>();
 
@@ -114,6 +113,7 @@ try
 
     app.MapAuthEndpoints();
     app.MapDashboardEndpoints();
+    app.MapPlatformVersion("user-bff");
     app.MapReverseProxy();
 
     app.UsePlatformWeb();

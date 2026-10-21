@@ -24,4 +24,7 @@ public sealed class UserBffOptions
 
     /// <summary>Refresh the access token when it is within this window of expiry.</summary>
     public TimeSpan RefreshWindow { get; init; } = TimeSpan.FromSeconds(60);
+
+    /// <summary>A player counts as online if last seen within this activity window.</summary>
+    public TimeSpan PresenceWindow { get; init; } = TimeSpan.FromSeconds(120);
 }

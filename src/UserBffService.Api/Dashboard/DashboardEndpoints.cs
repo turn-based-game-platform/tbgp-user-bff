@@ -23,6 +23,7 @@ public static class DashboardEndpoints
     private static async Task<IResult> GetDashboard(
         HttpContext httpContext,
         ITokenService tokenService,
+        IPresenceTracker presence,
         IHttpClientFactory httpClientFactory,
         IOptions<UserBffOptions> options,
         CancellationToken ct)
@@ -49,15 +50,29 @@ public static class DashboardEndpoints
 
         await Task.WhenAll(onlineTask, conversationsTask, sessionsTask);
 
+        var onlineCount = await presence.CountOnlineAsync(ct);
+
         var unavailable = new List<string>();
-        if (onlineTask.Result is null) unavailable.Add("identity");
-        if (conversationsTask.Result is null) unavailable.Add("chat");
-        if (sessionsTask.Result is null) unavailable.Add("game");
+        if (onlineTask.Result is null)
+        {
+            unavailable.Add("identity");
+        }
+
+        if (conversationsTask.Result is null)
+        {
+            unavailable.Add("chat");
+        }
+
+        if (sessionsTask.Result is null)
+        {
+            unavailable.Add("game");
+        }
 
         var dto = new DashboardDto(
             onlineTask.Result,
             conversationsTask.Result,
             sessionsTask.Result,
+            OnlineCount: onlineCount,
             Degraded: unavailable.Count > 0,
             UnavailableServices: unavailable);
 
@@ -70,6 +85,7 @@ public static class DashboardEndpoints
     public static async Task<DashboardDto> BuildDashboardAsync(
         HttpContext httpContext,
         ITokenService tokenService,
+        IPresenceTracker presence,
         IHttpClientFactory httpClientFactory,
         IOptions<UserBffOptions> options,
         CancellationToken ct)
@@ -93,15 +109,29 @@ public static class DashboardEndpoints
 
         await Task.WhenAll(onlineTask, conversationsTask, sessionsTask);
 
+        var onlineCount = await presence.CountOnlineAsync(ct);
+
         var unavailable = new List<string>();
-        if (onlineTask.Result is null) unavailable.Add("identity");
-        if (conversationsTask.Result is null) unavailable.Add("chat");
-        if (sessionsTask.Result is null) unavailable.Add("game");
+        if (onlineTask.Result is null)
+        {
+            unavailable.Add("identity");
+        }
+
+        if (conversationsTask.Result is null)
+        {
+            unavailable.Add("chat");
+        }
+
+        if (sessionsTask.Result is null)
+        {
+            unavailable.Add("game");
+        }
 
         return new DashboardDto(
             onlineTask.Result,
             conversationsTask.Result,
             sessionsTask.Result,
+            OnlineCount: onlineCount,
             Degraded: unavailable.Count > 0,
             UnavailableServices: unavailable);
     }

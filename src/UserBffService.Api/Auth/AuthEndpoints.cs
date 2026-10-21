@@ -42,6 +42,7 @@ public static class AuthEndpoints
     private static async Task<IResult> SignInOidc(
         HttpContext httpContext,
         ISessionStore sessionStore,
+        IPresenceTracker presenceTracker,
         IHostEnvironment environment,
         CancellationToken ct)
     {
@@ -77,6 +78,9 @@ public static class AuthEndpoints
         };
 
         await sessionStore.SaveAsync(session, ct);
+
+        // Mark the player online immediately on login, before the first proxied call.
+        await presenceTracker.SetOnlineAsync(session.UserId, ct);
 
         httpContext.Response.Cookies.Append(
             SessionCookieName,

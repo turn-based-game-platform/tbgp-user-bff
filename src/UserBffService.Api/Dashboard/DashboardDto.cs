@@ -9,5 +9,6 @@ public sealed record DashboardDto(
     object? OnlinePlayers,
     object? Conversations,
     object? Sessions,
+    long OnlineCount,
     bool Degraded,
     IReadOnlyList<string> UnavailableServices);
