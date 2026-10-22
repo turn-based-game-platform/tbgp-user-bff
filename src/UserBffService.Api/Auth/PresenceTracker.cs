@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Options;
+using Platform.Shared.Caching;
 using StackExchange.Redis;
 
 namespace TurnBasedGame.UserBffService.Api.Auth;
@@ -15,7 +16,8 @@ public sealed class PresenceTracker(
     IConnectionMultiplexer redis,
     IOptions<UserBffOptions> options) : IPresenceTracker
 {
-    private const string Key = "presence:online";
+    // Built via CacheKey.Of (colon-joined, no product root) -> "presence:online".
+    private static readonly string Key = CacheKey.Of("presence", "online");
 
     private IDatabase Db => redis.GetDatabase();
 
