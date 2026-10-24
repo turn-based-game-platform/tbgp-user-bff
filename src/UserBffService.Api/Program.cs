@@ -5,6 +5,7 @@ using Serilog;
 using TurnBasedGame.UserBffService.Api;
 using TurnBasedGame.UserBffService.Api.Auth;
 using TurnBasedGame.UserBffService.Api.Dashboard;
+using TurnBasedGame.UserBffService.Api.Players;
 using TurnBasedGame.UserBffService.Api.Proxy;
 using Yarp.ReverseProxy.Transforms;
 
@@ -113,6 +114,7 @@ try
 
     app.MapAuthEndpoints();
     app.MapDashboardEndpoints();
+    app.MapOnlinePlayersEndpoints();
     app.MapPlatformVersion("user-bff");
     app.MapReverseProxy();
 

@@ -57,6 +57,8 @@ public sealed class DashboardEndpointsTests
 
         var presence = Substitute.For<IPresenceTracker>();
         presence.CountOnlineAsync(Arg.Any<CancellationToken>()).Returns(3L);
+        // One online id so the dashboard resolves online players via identity (host "identity" → 200).
+        presence.GetOnlineAsync(Arg.Any<CancellationToken>()).Returns(new List<string> { Guid.NewGuid().ToString() });
 
         var httpContext = new DefaultHttpContext();
         httpContext.Request.Headers["Cookie"] = $"{AuthEndpoints.SessionCookieName}=session-1";

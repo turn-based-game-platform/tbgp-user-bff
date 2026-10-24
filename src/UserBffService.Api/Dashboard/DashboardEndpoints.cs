@@ -1,13 +1,14 @@
 using System.Net.Http.Headers;
 using Microsoft.Extensions.Options;
 using TurnBasedGame.UserBffService.Api.Auth;
+using TurnBasedGame.UserBffService.Api.Players;
 
 namespace TurnBasedGame.UserBffService.Api.Dashboard;
 
 /// <summary>
-/// Composite dashboard endpoint: parallel calls to Identity (/players/online),
-/// Chat (/conversations) and Game (/sessions/mine), merged into a single payload.
-/// Uses timeout + fallback — a failing downstream service degrades gracefully
+/// Composite dashboard endpoint: parallel calls for online players (presence ids resolved
+/// via identity), Chat (/conversations) and Game (/sessions/mine), merged into a single
+/// payload. Uses timeout + fallback — a failing downstream service degrades gracefully
 /// instead of failing the whole dashboard (blueprint §16.3).
 /// </summary>
 public static class DashboardEndpoints
@@ -44,7 +45,7 @@ public static class DashboardEndpoints
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
 
         var bff = options.Value;
-        var onlineTask = GetJsonAsync(client, $"{bff.IdentityUrl}/players/online", ct);
+        var onlineTask = OnlinePlayersEndpoints.ResolveOnlinePlayersAsync(presence, client, bff.IdentityUrl, ct);
         var conversationsTask = GetJsonAsync(client, $"{bff.ChatUrl}/conversations", ct);
         var sessionsTask = GetJsonAsync(client, $"{bff.GameUrl}/sessions/mine", ct);
 
@@ -103,7 +104,7 @@ public static class DashboardEndpoints
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
 
         var bff = options.Value;
-        var onlineTask = GetJsonAsync(client, $"{bff.IdentityUrl}/players/online", ct);
+        var onlineTask = OnlinePlayersEndpoints.ResolveOnlinePlayersAsync(presence, client, bff.IdentityUrl, ct);
         var conversationsTask = GetJsonAsync(client, $"{bff.ChatUrl}/conversations", ct);
         var sessionsTask = GetJsonAsync(client, $"{bff.GameUrl}/sessions/mine", ct);
 
