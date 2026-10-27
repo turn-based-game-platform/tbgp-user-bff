@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-10-27
+
+### Changed
+
+- **One JSON policy for every channel.** The BFF registers `AddPlatformJson()`: its own HTTP endpoints follow the platform policy (camelCase, **null fields omitted**, **enums as strings**), and the Redis session store serializes with the injected policy instead of its own `JsonSerializerDefaults.Web` (existing sessions stay readable). Proxied downstream responses pass through unchanged.
+
 ### Dependencies
 
 - Bumped `Platform.Shared.*` to **1.9.0** (unified platform JSON policy: the shared Redis cache now serializes with the platform defaults — camelCase, enums as strings, nulls omitted; existing cached entries stay readable).

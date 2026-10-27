@@ -20,6 +20,10 @@ try
 
     builder.Services.AddEndpointsApiExplorer();
     builder.Services.AddPlatformOpenApi();
+
+    // The one platform JSON policy for every channel here — HTTP, the server-side session store and the
+    // Redis cache. A central override, if ever needed, goes here and nowhere else.
+    builder.Services.AddPlatformJson();
     builder.Services.AddPlatformWeb();
     builder.Services.AddPlatformRateLimiting(builder.Configuration);
 
