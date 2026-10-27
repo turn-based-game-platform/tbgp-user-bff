@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.Caching.StackExchangeRedis;
 using Microsoft.Extensions.Options;
+using Platform.Shared.Kernel.Serialization;
 using Testcontainers.Redis;
 using TurnBasedGame.UserBffService.Api;
 using TurnBasedGame.UserBffService.Api.Auth;
@@ -42,7 +43,7 @@ public sealed class RedisSessionStoreTests
             RedirectUri = "http://localhost:5200/signin-oidc"
         });
 
-        _store = new RedisSessionStore(cache, options);
+        _store = new RedisSessionStore(cache, options, PlatformJson.CreateDefault());
     }
 
     [OneTimeTearDown]

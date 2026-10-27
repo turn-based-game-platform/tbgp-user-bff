@@ -5,7 +5,9 @@ using Serilog;
 using TurnBasedGame.UserBffService.Api;
 using TurnBasedGame.UserBffService.Api.Auth;
 using TurnBasedGame.UserBffService.Api.Dashboard;
+using TurnBasedGame.UserBffService.Api.Players;
 using TurnBasedGame.UserBffService.Api.Proxy;
+using TurnBasedGame.UserBffService.Api.Versioning;
 using Yarp.ReverseProxy.Transforms;
 
 LoggingExtensions.ConfigurePlatformBootstrapLogger();
@@ -18,6 +20,10 @@ try
 
     builder.Services.AddEndpointsApiExplorer();
     builder.Services.AddPlatformOpenApi();
+
+    // The one platform JSON policy for every channel here — HTTP, the server-side session store and the
+    // Redis cache. A central override, if ever needed, goes here and nowhere else.
+    builder.Services.AddPlatformJson();
     builder.Services.AddPlatformWeb();
     builder.Services.AddPlatformRateLimiting(builder.Configuration);
 
@@ -27,6 +33,12 @@ try
         .ValidateOnStart();
     var bffOptions = builder.Configuration.GetSection(UserBffOptions.SectionName).Get<UserBffOptions>()
         ?? throw new InvalidOperationException("Bff configuration section is required.");
+
+    // Platform release version (the product bundle) served to the SPA; separate from this BFF's own
+    // build version. Source of truth is the BOM (RELEASE-TRAIN.md); set per deploy.
+    builder.Services.AddOptions<PlatformOptions>()
+        .Bind(builder.Configuration.GetSection(PlatformOptions.SectionName))
+        .ValidateOnStart();
 
     // Shared Redis: one pooled connection serving IDistributedCache (server-side BFF
     // sessions, sliding expiration) and IConnectionMultiplexer (sorted-set presence).
@@ -113,6 +125,8 @@ try
 
     app.MapAuthEndpoints();
     app.MapDashboardEndpoints();
+    app.MapOnlinePlayersEndpoints();
+    app.MapPlatformReleaseVersionEndpoints();
     app.MapPlatformVersion("user-bff");
     app.MapReverseProxy();
 

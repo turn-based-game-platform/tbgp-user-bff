@@ -21,6 +21,8 @@ A BFF is a thin proxy + aggregation service — **single project**, no Domain/Ap
 | `Auth/` | OpenIddict client flow, Redis session store, token refresh/revoke, login/logout endpoints |
 | `Proxy/` | YARP routes/clusters + Bearer token propagation transform |
 | `Dashboard/` | Composite `/api/dashboard` endpoint (parallel downstream calls) |
+| `Players/` | Composite `/api/players/online` (presence set → Identity profiles) |
+| `Versioning/` | `/api/platform/version` (the platform release version for the SPA) |
 
 ## Auth Flow (blueprint §12.1-12.2)
 
@@ -41,7 +43,13 @@ A BFF is a thin proxy + aggregation service — **single project**, no Domain/Ap
 | `/api/sessions/**` | Game Service |
 | `/hubs/notifications` | Notification Service (SignalR) |
 | `/media/**` | MinIO (read passthrough) |
-| `/api/dashboard` | Composite (Identity + Chat + Game) |
+| `/api/dashboard` | Composite (presence + Identity + Chat + Game) |
+| `/api/players/online` | Composite (presence + Identity `/players/by-ids`) |
+| `/api/platform/version` | First-party, anonymous (`Platform:Version` config) |
+
+## Presence
+
+The BFF owns "who is online": a Redis sorted set `presence:online` (userId → last-seen time), touched on login and on every authenticated request; a player is online while seen within the presence window (120 s).
 
 ## Build & Test
 
