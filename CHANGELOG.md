@@ -7,10 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Changed
+## [0.2.0] - 2026-10-27
 
-- Bumped `Platform.Shared.*` to **1.7.0** (the product integration events moved to `TurnBasedGame.Contracts`; the BFF does not consume them — version bump only).
-- Bumped `Platform.Shared.*` to **1.8.0** (typed error contract in the shared libs; the BFF only proxies downstream `ProblemDetails` through unchanged — version bump only).
+### Added
+
+- **Platform version endpoint** `GET /api/platform/version` (anonymous) — returns the turn-based-game-platform release version (the product bundle) for the SPA to show in its corner. Separate from the BFF's own build version at `/version`; the value comes from the `Platform:Version` config (source of truth: `RELEASE-TRAIN.md`).
+
+### Dependencies
+
+- Bumped `Platform.Shared.*` to **1.7.0** (the product integration events moved to `TurnBasedGame.Contracts`; the BFF does not consume them — dependency bump only, no behavioural change).
+- Bumped `Platform.Shared.*` to **1.8.0** (typed error contract in the shared libs; the BFF only proxies downstream `ProblemDetails` through unchanged — dependency bump only, no behavioural change).
 
 ## [0.1.0] - 2026-10-25
 
