@@ -7,13 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **BFF session authentication — the default scheme, required everywhere by default.** The session cookie names the server-side session in Redis, and a live session becomes the request's principal. Every route needs a session unless it says otherwise — the proxy routes, the notification hub, `/media` and the BFF's own endpoints; an anonymous request is answered 401 with the platform problem body in the BFF and never reaches a service. Anonymous by declaration: `/login`, `/signin-oidc`, `/logout` and the process's own `/health`, `/ready`, `/version`.
+- **CSRF header on the API.** Every `/api` request must carry `X-CSRF: 1` (on top of the `SameSite=Strict` cookie); without it → 403 with `errorCode` `Bff.CsrfHeaderMissing`, and nothing is proxied.
+
 ### Changed
 
-- **Explicit nulls** (`Platform.Shared.*` **1.10.0**): the BFF's own responses (dashboard, online players, version) and its Redis session entries write a null property as `"field": null` instead of omitting it. Proxied responses are the services' own.
+- **`GET /api/platform/version` requires a session** (it was anonymous): visitors who have not signed in see the sign-in or landing screen, not the build.
+- **The error pipeline runs first.** `UsePlatformWeb()` now comes right after request logging, so a failure anywhere below it and every bodyless error status (401, 403, 404, 429, 502) answer with `errorCode` + `traceId`.
+- **The proxy obtains the session's access token before forwarding**, as a step of the proxy pipeline (the transform only attaches it): an unreachable Identity Service during a refresh → 502 `General.UpstreamFailure` with the session kept; a refresh token the Identity Service rejects → 401, the session deleted and the cookie cleared.
+- **A crash at startup exits with a failure code** (it was logged and swallowed, so the orchestrator saw a clean exit).
+- **Explicit nulls** (`Platform.Shared.*` **1.10.0**): the BFF's own responses and its Redis session entries write a null property as `"field": null` instead of omitting it. Proxied responses are the services' own.
+
+### Removed
+
+- **The composites `/api/dashboard` and `/api/players/online`, and the BFF's presence** (the `presence:online` sorted set and its heartbeat on every request): the SPA composes its screens from the ordinary routes, and presence moves to the Identity Service. Until it does, `/api/players/online` reaches the Identity Service's own route through the proxy.
+
+### Fixed
+
+- **The silent token refresh never worked.** The OpenIddict client did not enable the refresh grant, so once the access token neared expiry every proxied call failed (502) for as long as the session lived; a rejected refresh token would have failed the same way instead of ending the session.
+- **Logout with the Identity Service down** answered 500 and left the session alive. The session and the cookie now go first; revoking the refresh token is best effort.
+- **`/ready` answered 500 and checked nothing.** It now checks Redis, the session store (`Platform.Shared.*` **1.13.0**): while Redis is down the BFF is unready (503) but alive.
 
 ### Dependencies
 
-- Bumped `Platform.Shared.*` to **1.10.0**, then **1.11.0**.
+- Bumped `Platform.Shared.*` to **1.10.0**, then **1.11.0**, then **1.13.0**.
+- Dropped `StackExchange.Redis` (only the removed presence used it directly; Redis comes through `Platform.Shared.Caching`) and the tests' unused `NSubstitute`.
 
 ## [0.2.2] - 2026-10-27
 
