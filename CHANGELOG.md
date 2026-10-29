@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **The silent token refresh never worked.** The OpenIddict client did not enable the refresh grant, so once the access token neared expiry every proxied call failed (502) for as long as the session lived; a rejected refresh token would have failed the same way instead of ending the session.
 - **Logout with the Identity Service down** answered 500 and left the session alive. The session and the cookie now go first; revoking the refresh token is best effort.
+- **The notification hub could not be reached through the BFF.** The proxy route matched only the exact path `/hubs/notifications`, so a SignalR client's negotiation (`/hubs/notifications/negotiate`) got 404; the route now covers the whole hub path.
 - **`/ready` answered 500 and checked nothing.** It now checks Redis, the session store (`Platform.Shared.*` **1.13.0**): while Redis is down the BFF is unready (503) but alive.
 
 ### Dependencies
