@@ -172,6 +172,20 @@ public sealed class BffAccessTests
     }
 
     [Test]
+    public async Task HubNegotiation_ShouldReachTheNotificationService_WithTheSessionsToken()
+    {
+        TestLog.Arrange("a signed-in player");
+        using var client = Client(_bff, await SeedSessionAsync(_bff));
+
+        TestLog.Act("the SignalR client negotiates the notification hub, as it does before connecting");
+        var response = await client.PostAsync("/hubs/notifications/negotiate?negotiateVersion=1", content: null);
+
+        TestLog.Assert("the negotiation reached the Notification Service with the session's token");
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        _identity.ProxiedAuthorizations.Should().Equal($"Bearer {SessionAccessToken}");
+    }
+
+    [Test]
     public async Task ProxiedCall_NearExpiry_ShouldRefreshTheTokenFirst()
     {
         TestLog.Arrange("a signed-in player whose access token expires within the refresh window");
@@ -286,16 +300,17 @@ public sealed class BffAccessTests
 
     // ── helpers ──────────────────────────────────────────────────────────────────────────────────
 
-    private static WebApplicationFactory<Program> CreateBff(string redis, string authority, string identityUrl)
+    // The downstream stand-in plays the Identity Service's player routes and the Notification Service's hub.
+    private static WebApplicationFactory<Program> CreateBff(string redis, string authority, string downstreamUrl)
         => new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Testing");
             builder.UseSetting("ConnectionStrings:redis", redis);
             builder.UseSetting("Bff:Authority", authority);
-            builder.UseSetting("Bff:IdentityUrl", identityUrl);
+            builder.UseSetting("Bff:IdentityUrl", downstreamUrl);
             builder.UseSetting("Bff:ChatUrl", ClosedPort);
             builder.UseSetting("Bff:GameUrl", ClosedPort);
-            builder.UseSetting("Bff:NotificationUrl", ClosedPort);
+            builder.UseSetting("Bff:NotificationUrl", downstreamUrl);
             builder.UseSetting("Bff:MediaUrl", ClosedPort);
             builder.UseSetting("Platform:Version", PlatformVersion);
             builder.ConfigureLogging(logging => logging.AddPlatformTestLogging());

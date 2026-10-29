@@ -14,9 +14,9 @@ namespace TurnBasedGame.UserBffService.Tests;
 
 /// <summary>
 /// A stand-in for the Identity Service on a real port, speaking just enough OpenID Connect for the BFF's
-/// OpenIddict client — discovery, token (refresh grant), revocation — plus one downstream route,
-/// <c>GET /players/me</c>, that echoes the Authorization header the proxy sent. Tests choose how the token
-/// endpoint answers and read what reached the server.
+/// OpenIddict client — discovery, token (refresh grant), revocation — plus the downstream routes the tests proxy
+/// to, <c>GET /players/me</c> and the notification hub's negotiation, which record the Authorization header the
+/// proxy sent. Tests choose how the token endpoint answers and read what reached the server.
 /// </summary>
 public sealed class FakeIdentityServer : IAsyncDisposable
 {
@@ -39,7 +39,7 @@ public sealed class FakeIdentityServer : IAsyncDisposable
     /// <summary>The tokens the BFF revoked.</summary>
     public ConcurrentQueue<string> RevokedTokens { get; } = new();
 
-    /// <summary>The Authorization headers of the proxied requests that reached <c>/players/me</c>.</summary>
+    /// <summary>The Authorization headers of the proxied requests that reached the downstream routes.</summary>
     public ConcurrentQueue<string> ProxiedAuthorizations { get; } = new();
 
     public static async Task<FakeIdentityServer> StartAsync()
@@ -138,6 +138,12 @@ public sealed class FakeIdentityServer : IAsyncDisposable
             var authorization = request.Headers.Authorization.ToString();
             ProxiedAuthorizations.Enqueue(authorization);
             return Results.Json(new { authorization });
+        });
+
+        _app.MapPost("/hubs/notifications/negotiate", (HttpRequest request) =>
+        {
+            ProxiedAuthorizations.Enqueue(request.Headers.Authorization.ToString());
+            return Results.Json(new { connectionId = "fake-connection" });
         });
     }
 }

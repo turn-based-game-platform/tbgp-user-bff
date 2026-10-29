@@ -20,7 +20,8 @@ public static class ProxyConfig
             Route("chat", "/api/conversations/{**catch-all}", "chat-conversations", stripPrefix: "/api"),
             Route("chat", "/api/invites/{**catch-all}", "chat-invites", stripPrefix: "/api"),
             Route("game", "/api/sessions/{**catch-all}", "game", stripPrefix: "/api"),
-            Route("notification", "/hubs/notifications", "notification"),
+            // The whole hub path: a SignalR client negotiates (/hubs/notifications/negotiate) before it connects.
+            Route("notification", "/hubs/notifications/{**catch-all}", "notification"),
             // Media passthrough: strip the /media prefix (spec §6.2).
             Route("media", "/media/{**catch-all}", "media", stripPrefix: "/media")
         };
