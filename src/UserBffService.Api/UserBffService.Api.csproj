@@ -14,7 +14,6 @@
     <PackageReference Include="Platform.Shared.Caching" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
     <PackageReference Include="Yarp.ReverseProxy" />
-    <PackageReference Include="StackExchange.Redis" />
     <PackageReference Include="OpenIddict.AspNetCore" />
     <PackageReference Include="OpenIddict.Client.AspNetCore" />
     <PackageReference Include="OpenIddict.Client.SystemNetHttp" />

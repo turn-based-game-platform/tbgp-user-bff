@@ -1,0 +1,360 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Logging;
+using Platform.Shared.Caching;
+using Platform.Shared.Kernel.Serialization;
+using Platform.Shared.Testing;
+using Platform.Shared.Web;
+using Testcontainers.Redis;
+using TurnBasedGame.UserBffService.Api.Auth;
+
+namespace TurnBasedGame.UserBffService.Tests;
+
+/// <summary>
+/// Access to the User BFF over HTTP — the real host against a real Redis, its OpenIddict client against a
+/// protocol-level stand-in for the Identity Service (<see cref="FakeIdentityServer"/>, which also plays the
+/// downstream service behind <c>/api/players/**</c>). A session is required by default, the CSRF header on
+/// every API call; the session's token reaches the service, is refreshed near expiry, and a rejected refresh
+/// ends the session.
+/// </summary>
+[TestFixture]
+public sealed class BffAccessTests
+{
+    private const string ClosedPort = "http://127.0.0.1:9";
+    private const string PlatformVersion = "9.9.9";
+    private const string SessionAccessToken = "access-of-the-session";
+    private const string SessionRefreshToken = "refresh-of-the-session";
+
+    private RedisContainer _redis = null!;
+    private FakeIdentityServer _identity = null!;
+    private WebApplicationFactory<Program> _bff = null!;
+    private WebApplicationFactory<Program> _bffWithIdentityDown = null!;
+    private WebApplicationFactory<Program> _bffWithRedisDown = null!;
+
+    [OneTimeSetUp]
+    public async Task OneTimeSetUp()
+    {
+        _redis = new RedisBuilder("redis:7-alpine").Build();
+        await _redis.StartAsync();
+        _identity = await FakeIdentityServer.StartAsync();
+
+        var identityUrl = _identity.BaseAddress.AbsoluteUri;
+        _bff = CreateBff(_redis.GetConnectionString(), identityUrl, identityUrl);
+        _bffWithIdentityDown = CreateBff(_redis.GetConnectionString(), ClosedPort, ClosedPort);
+        _bffWithRedisDown = CreateBff("127.0.0.1:9,connectTimeout=500", identityUrl, identityUrl);
+    }
+
+    [OneTimeTearDown]
+    public async Task OneTimeTearDown()
+    {
+        await _bffWithRedisDown.DisposeAsync();
+        await _bffWithIdentityDown.DisposeAsync();
+        await _bff.DisposeAsync();
+        await _identity.DisposeAsync();
+        await _redis.DisposeAsync();
+    }
+
+    [SetUp]
+    public void SetUp() => _identity.Reset();
+
+    // ── a session is required by default ─────────────────────────────────────────────────────────
+
+    [TestCase("/api/players/me")]
+    [TestCase("/api/platform/version")]
+    [TestCase("/api/no-such-route")]
+    [TestCase("/hubs/notifications")]
+    [TestCase("/media/avatars/a.png")]
+    public async Task Anonymous_ShouldBe401_WithAProblemBody(string path)
+    {
+        using var client = Client(_bff);
+
+        var response = await client.GetAsync(path);
+
+        await ShouldBeProblem(response, HttpStatusCode.Unauthorized, "General.Unauthorized");
+        _identity.ProxiedAuthorizations.Should().BeEmpty();
+    }
+
+    [TestCase("/health")]
+    [TestCase("/ready")]
+    [TestCase("/version")]
+    public async Task ProcessEndpoints_ShouldStayAnonymous(string path)
+    {
+        using var client = Client(_bff);
+
+        var response = await client.GetAsync(path);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+    }
+
+    [Test]
+    public async Task Ready_ShouldCheckTheSessionStore()
+    {
+        using var client = Client(_bff);
+
+        var response = await client.GetAsync("/ready");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        var report = await response.Content.ReadFromJsonAsync<ReadinessReport>(PlatformJson.CreateDefault());
+        report!.Checks.Should().Equal(new ReadinessCheck(RedisReadinessCheck.Name, HealthStatus.Healthy));
+    }
+
+    [Test]
+    public async Task Login_ShouldStayAnonymous_AndRedirectToTheIdentityService()
+    {
+        using var client = Client(_bff);
+
+        var response = await client.GetAsync("/login");
+
+        response.StatusCode.Should().Be(HttpStatusCode.Redirect, await response.Content.ReadAsStringAsync());
+        response.Headers.Location!.AbsoluteUri.Should().StartWith(new Uri(_identity.BaseAddress, "connect/authorize").AbsoluteUri);
+    }
+
+    // ── CSRF header ──────────────────────────────────────────────────────────────────────────────
+
+    [Test]
+    public async Task ApiCall_WithoutTheCsrfHeader_ShouldBe403_AndNotReachTheService()
+    {
+        TestLog.Arrange("a signed-in player whose request lacks the X-CSRF header");
+        using var client = Client(_bff, await SeedSessionAsync(_bff), csrf: false);
+
+        TestLog.Act("the player calls a proxied API route");
+        var response = await client.GetAsync("/api/players/me");
+
+        TestLog.Assert("refused in the BFF with the CSRF error code; nothing reached the service");
+        await ShouldBeProblem(response, HttpStatusCode.Forbidden, CsrfHeaderMiddleware.ErrorCode);
+        _identity.ProxiedAuthorizations.Should().BeEmpty();
+    }
+
+    // ── the BFF's own endpoints ──────────────────────────────────────────────────────────────────
+
+    [Test]
+    public async Task PlatformVersion_ForASignedInPlayer_ShouldBeTheConfiguredVersion()
+    {
+        using var client = Client(_bff, await SeedSessionAsync(_bff));
+
+        var response = await client.GetAsync("/api/platform/version");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("platformVersion").GetString()
+            .Should().Be(PlatformVersion);
+    }
+
+    [Test]
+    public async Task RemovedDashboardComposite_ShouldBe404()
+    {
+        using var client = Client(_bff, await SeedSessionAsync(_bff));
+
+        var response = await client.GetAsync("/api/dashboard");
+
+        await ShouldBeProblem(response, HttpStatusCode.NotFound, "General.NotFound");
+    }
+
+    // ── the proxy carries the session's token ────────────────────────────────────────────────────
+
+    [Test]
+    public async Task ProxiedCall_ShouldCarryTheSessionsAccessToken()
+    {
+        TestLog.Arrange("a signed-in player with a fresh access token");
+        using var client = Client(_bff, await SeedSessionAsync(_bff));
+
+        TestLog.Act("the player calls a proxied API route");
+        var response = await client.GetAsync("/api/players/me");
+
+        TestLog.Assert("the service received the session's token; no refresh happened");
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        _identity.ProxiedAuthorizations.Should().Equal($"Bearer {SessionAccessToken}");
+        _identity.RefreshRequests.Should().BeEmpty();
+    }
+
+    [Test]
+    public async Task ProxiedCall_NearExpiry_ShouldRefreshTheTokenFirst()
+    {
+        TestLog.Arrange("a signed-in player whose access token expires within the refresh window");
+        var sessionId = await SeedSessionAsync(_bff, accessTokenExpiresIn: TimeSpan.FromSeconds(10));
+        using var client = Client(_bff, sessionId);
+
+        TestLog.Act("the player calls a proxied API route");
+        var response = await client.GetAsync("/api/players/me");
+
+        TestLog.Assert("refreshed with the session's refresh token; the service got the new token; the rotated tokens are stored");
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        _identity.RefreshRequests.Should().Equal(SessionRefreshToken);
+        _identity.ProxiedAuthorizations.Should().Equal($"Bearer {FakeIdentityServer.RefreshedAccessToken}");
+        var stored = await GetSessionAsync(_bff, sessionId);
+        stored!.AccessToken.Should().Be(FakeIdentityServer.RefreshedAccessToken);
+        stored.RefreshToken.Should().Be(FakeIdentityServer.RotatedRefreshToken);
+    }
+
+    [Test]
+    public async Task ProxiedCall_WhenTheRefreshTokenIsRejected_ShouldBe401_AndEndTheSession()
+    {
+        TestLog.Arrange("a signed-in player near expiry whose refresh token the Identity Service rejects");
+        _identity.RejectRefreshTokens = true;
+        var sessionId = await SeedSessionAsync(_bff, accessTokenExpiresIn: TimeSpan.FromSeconds(10));
+        using var client = Client(_bff, sessionId);
+
+        TestLog.Act("the player calls a proxied API route");
+        var response = await client.GetAsync("/api/players/me");
+
+        TestLog.Assert("401 in the BFF, the session deleted and the cookie cleared; nothing proxied");
+        await ShouldBeProblem(response, HttpStatusCode.Unauthorized, "General.Unauthorized");
+        (await GetSessionAsync(_bff, sessionId)).Should().BeNull();
+        response.Headers.GetValues("Set-Cookie").Should().Contain(c => c.StartsWith($"{AuthEndpoints.SessionCookieName}=;"));
+        _identity.ProxiedAuthorizations.Should().BeEmpty();
+    }
+
+    [Test]
+    public async Task ProxiedCall_WhenTheIdentityServiceIsDown_ShouldBe502_AndKeepTheSession()
+    {
+        TestLog.Arrange("a signed-in player near expiry; the Identity Service is unreachable");
+        var sessionId = await SeedSessionAsync(_bffWithIdentityDown, accessTokenExpiresIn: TimeSpan.FromSeconds(10));
+        using var client = Client(_bffWithIdentityDown, sessionId);
+
+        TestLog.Act("the player calls a proxied API route");
+        var response = await client.GetAsync("/api/players/me");
+
+        TestLog.Assert("an upstream failure, not a sign-out: 502 and the session kept");
+        await ShouldBeProblem(response, HttpStatusCode.BadGateway, "General.UpstreamFailure");
+        (await GetSessionAsync(_bffWithIdentityDown, sessionId)).Should().NotBeNull();
+    }
+
+    // ── logout ───────────────────────────────────────────────────────────────────────────────────
+
+    [Test]
+    public async Task Logout_ShouldEndTheSession_AndRevokeTheRefreshToken()
+    {
+        TestLog.Arrange("a signed-in player");
+        var sessionId = await SeedSessionAsync(_bff);
+        using var client = Client(_bff, sessionId);
+
+        TestLog.Act("the player signs out");
+        var response = await client.PostAsync("/logout", content: null);
+
+        TestLog.Assert("the session deleted, the cookie cleared and the refresh token revoked");
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        (await GetSessionAsync(_bff, sessionId)).Should().BeNull();
+        response.Headers.GetValues("Set-Cookie").Should().Contain(c => c.StartsWith($"{AuthEndpoints.SessionCookieName}=;"));
+        _identity.RevokedTokens.Should().Equal(SessionRefreshToken);
+    }
+
+    [Test]
+    public async Task Logout_WhenTheIdentityServiceIsDown_ShouldStillEndTheSession()
+    {
+        TestLog.Arrange("a signed-in player; the Identity Service is unreachable");
+        var sessionId = await SeedSessionAsync(_bffWithIdentityDown);
+        using var client = Client(_bffWithIdentityDown, sessionId);
+
+        TestLog.Act("the player signs out");
+        var response = await client.PostAsync("/logout", content: null);
+
+        TestLog.Assert("signed out here anyway: the session deleted, the cookie cleared");
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        (await GetSessionAsync(_bffWithIdentityDown, sessionId)).Should().BeNull();
+        response.Headers.GetValues("Set-Cookie").Should().Contain(c => c.StartsWith($"{AuthEndpoints.SessionCookieName}=;"));
+    }
+
+    // ── the session store fails ──────────────────────────────────────────────────────────────────
+
+    [Test]
+    public async Task SessionStoreDown_ShouldBeATypedError()
+    {
+        using var client = Client(_bffWithRedisDown, "any-session-id");
+
+        var response = await client.GetAsync("/api/platform/version");
+
+        // Until the platform libraries map transient infrastructure failures to 503 (ROADMAP D18), a failing
+        // session store is the platform's typed 500.
+        await ShouldBeProblem(response, HttpStatusCode.InternalServerError, "General.Internal");
+    }
+
+    [Test]
+    public async Task Ready_WithTheSessionStoreDown_ShouldBeUnready_ButAlive()
+    {
+        using var client = Client(_bffWithRedisDown);
+
+        var ready = await client.GetAsync("/ready");
+        var health = await client.GetAsync("/health");
+
+        await ShouldBeProblem(ready, HttpStatusCode.ServiceUnavailable, "General.ServiceUnavailable");
+        health.StatusCode.Should().Be(HttpStatusCode.OK, "liveness never depends on a dependency");
+    }
+
+    // ── helpers ──────────────────────────────────────────────────────────────────────────────────
+
+    private static WebApplicationFactory<Program> CreateBff(string redis, string authority, string identityUrl)
+        => new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment("Testing");
+            builder.UseSetting("ConnectionStrings:redis", redis);
+            builder.UseSetting("Bff:Authority", authority);
+            builder.UseSetting("Bff:IdentityUrl", identityUrl);
+            builder.UseSetting("Bff:ChatUrl", ClosedPort);
+            builder.UseSetting("Bff:GameUrl", ClosedPort);
+            builder.UseSetting("Bff:NotificationUrl", ClosedPort);
+            builder.UseSetting("Bff:MediaUrl", ClosedPort);
+            builder.UseSetting("Platform:Version", PlatformVersion);
+            builder.ConfigureLogging(logging => logging.AddPlatformTestLogging());
+        });
+
+    /// <summary>
+    /// A client of the BFF over HTTPS (the OpenIddict client refuses the sign-in flow over plain HTTP outside
+    /// Development), with the session cookie and the CSRF header the player SPA would send.
+    /// </summary>
+    private static HttpClient Client(WebApplicationFactory<Program> bff, string? sessionId = null, bool csrf = true)
+    {
+        var client = bff.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false,
+            BaseAddress = new Uri("https://localhost")
+        });
+
+        if (sessionId is not null)
+        {
+            client.DefaultRequestHeaders.Add("Cookie", $"{AuthEndpoints.SessionCookieName}={sessionId}");
+        }
+
+        if (csrf)
+        {
+            client.DefaultRequestHeaders.Add(CsrfHeaderMiddleware.HeaderName, CsrfHeaderMiddleware.HeaderValue);
+        }
+
+        return client;
+    }
+
+    private static async Task<string> SeedSessionAsync(WebApplicationFactory<Program> bff, TimeSpan? accessTokenExpiresIn = null)
+    {
+        var session = new BffSession
+        {
+            SessionId = Guid.CreateVersion7().ToString("N"),
+            AccessToken = SessionAccessToken,
+            RefreshToken = SessionRefreshToken,
+            AccessTokenExpiresAtUtc = DateTimeOffset.UtcNow.Add(accessTokenExpiresIn ?? TimeSpan.FromHours(1)),
+            RefreshTokenExpiresAtUtc = DateTimeOffset.UtcNow.AddDays(14),
+            UserId = Guid.CreateVersion7().ToString()
+        };
+
+        using var scope = bff.Services.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<ISessionStore>().SaveAsync(session);
+        return session.SessionId;
+    }
+
+    private static async Task<BffSession?> GetSessionAsync(WebApplicationFactory<Program> bff, string sessionId)
+    {
+        using var scope = bff.Services.CreateScope();
+        return await scope.ServiceProvider.GetRequiredService<ISessionStore>().GetAsync(sessionId);
+    }
+
+    private static async Task ShouldBeProblem(HttpResponseMessage response, HttpStatusCode status, string errorCode)
+    {
+        var body = await response.Content.ReadAsStringAsync();
+        response.StatusCode.Should().Be(status, body);
+        var problem = JsonDocument.Parse(body).RootElement;
+        problem.GetProperty("errorCode").GetString().Should().Be(errorCode, body);
+        problem.GetProperty("traceId").GetString().Should().NotBeNullOrEmpty(body);
+    }
+}
