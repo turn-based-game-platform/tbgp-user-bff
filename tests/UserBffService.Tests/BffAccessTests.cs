@@ -294,6 +294,29 @@ public sealed class BffAccessTests
         (await GetSessionAsync(_bffWithIdentityDown, secret)).Should().NotBeNull();
     }
 
+    // ── the limit of reads ───────────────────────────────────────────────────────────────────────
+
+    [Test]
+    public async Task ReadsOverTheLimit_ShouldBe429_WithRetryAfter()
+    {
+        TestLog.Arrange("a BFF that allows two reads a minute, and a signed-in player");
+        await using var bff = CreateBff(
+            _redis.GetConnectionString(), _identity.BaseAddress.AbsoluteUri, _components.BaseAddress.AbsoluteUri,
+            ("RateLimiting:ReadPermitLimit", "2"));
+        using var client = Client(bff, await SeedSessionAsync(bff));
+
+        TestLog.Act("the player reads three times");
+        var first = await client.GetAsync("/api/platform/version");
+        var second = await client.GetAsync("/api/platform/version");
+        var third = await client.GetAsync("/api/platform/version");
+
+        TestLog.Assert("two pass, the third is refused and told when to come back");
+        first.StatusCode.Should().Be(HttpStatusCode.OK);
+        second.StatusCode.Should().Be(HttpStatusCode.OK);
+        await ShouldBeProblem(third, HttpStatusCode.TooManyRequests, "General.TooManyRequests");
+        third.Headers.RetryAfter.Should().NotBeNull();
+    }
+
     // ── logout ───────────────────────────────────────────────────────────────────────────────────
 
     [Test]
@@ -357,7 +380,8 @@ public sealed class BffAccessTests
     // ── helpers ──────────────────────────────────────────────────────────────────────────────────
 
     // The downstream stand-in plays the Identity Service's player routes and the Notification Service's hub.
-    private static WebApplicationFactory<Program> CreateBff(string redis, string authority, string downstreamUrl)
+    private static WebApplicationFactory<Program> CreateBff(
+        string redis, string authority, string downstreamUrl, params (string Key, string Value)[] settings)
         => new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Testing");
@@ -370,6 +394,11 @@ public sealed class BffAccessTests
             builder.UseSetting("Bff:MediaUrl", ClosedPort);
             builder.UseSetting("Bff:RedirectUri", "https://localhost/signin-oidc");
             builder.UseSetting("Platform:Version", PlatformVersion);
+            foreach (var (key, value) in settings)
+            {
+                builder.UseSetting(key, value);
+            }
+
             builder.ConfigureLogging(logging => logging.AddPlatformTestLogging());
         });
 
