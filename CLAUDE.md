@@ -30,7 +30,7 @@ The only entry point for the user SPA. Holds OAuth tokens server-side (Redis), e
 - **Silent refresh:** check access-token expiry before each downstream call; refresh via `TokenService` when within `Bff:RefreshWindow` of expiry. It runs as a step of the proxy pipeline (`SessionAccessTokenMiddleware`), the transform only attaches the token: YARP turns an exception from a transform into a bare 502
 - **Logout:** delete Redis session + revoke refresh token at Identity (`/connect/revoke`) + clear cookie
 - **Temporary failures:** a session store that cannot be reached is a 503 + `Retry-After`, an Identity Service that cannot be reached during a refresh a 502 with the session kept
-- **Settings checked at start:** `Bff` (`UserBffOptions.Read`, at registration: the proxy and the OpenIddict client are built from it), `Platform:Version`, `RateLimiting`, `ForwardedHeaders` — a missing or invalid value stops the start with the key's name
+- **Settings checked at start:** `Bff` (`UserBffOptionsValidator`; the proxy and the OpenIddict client read the checked options), `Platform:Version`, `RateLimiting`, `ForwardedHeaders` — a missing or invalid value stops the start with the key's name
 - **Logs:** levels only from `Logging:LogLevel`; explicit lines are source-generated (`Auth/BffLog.cs`): a sign-in, a sign-out, a session ended by a rejected refresh token. A line names the session by its own id and never carries the cookie's secret or a token
 - **Seq sink:** `Serilog.Sinks.Seq` in addition to console; `serverUrl` configurable via env var
 

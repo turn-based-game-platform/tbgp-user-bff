@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.Extensions.Options;
 using OpenIddict.Client;
 using Platform.Shared.Caching;
 using Platform.Shared.Web;
@@ -8,6 +9,7 @@ using TurnBasedGame.UserBffService.Api;
 using TurnBasedGame.UserBffService.Api.Auth;
 using TurnBasedGame.UserBffService.Api.Proxy;
 using TurnBasedGame.UserBffService.Api.Versioning;
+using Yarp.ReverseProxy.Configuration;
 using Yarp.ReverseProxy.Transforms;
 
 LoggingExtensions.ConfigurePlatformBootstrapLogger();
@@ -28,9 +30,10 @@ try
     builder.Services.AddPlatformRateLimiting(builder.Configuration);
 
     // Strongly-typed BFF configuration (downstream URLs, auth, session).
-    var bffOptions = UserBffOptions.Read(builder.Configuration);
     builder.Services.AddOptions<UserBffOptions>()
-        .Bind(builder.Configuration.GetSection(UserBffOptions.SectionName));
+        .Bind(builder.Configuration.GetSection(UserBffOptions.SectionName))
+        .ValidateOnStart();
+    builder.Services.AddSingleton<IValidateOptions<UserBffOptions>, UserBffOptionsValidator>();
 
     // Platform release version (the product bundle) served to the SPA; separate from this BFF's own
     // build version. Source of truth is the platform BOM (release-train.md); set per deploy.
@@ -97,23 +100,28 @@ try
 
             // State tokens protected via Data Protection (no DB needed in the BFF).
             options.UseDataProtection();
-
-            options.AddRegistration(new OpenIddictClientRegistration
-            {
-                Issuer = new Uri(bffOptions.Authority, UriKind.Absolute),
-                ClientId = bffOptions.ClientId,
-                ClientSecret = bffOptions.ClientSecret,
-                RedirectUri = new Uri(bffOptions.RedirectUri, UriKind.Absolute),
-                Scopes = { "openid", "profile", "offline_access" }
-            });
         });
+
+    // Read from the checked settings when the options are built, as the platform's own registrations do.
+    builder.Services.AddOptions<OpenIddictClientOptions>()
+        .Configure<IOptions<UserBffOptions>>((client, settings) => client.Registrations.Add(new OpenIddictClientRegistration
+        {
+            Issuer = new Uri(settings.Value.Authority, UriKind.Absolute),
+            ClientId = settings.Value.ClientId,
+            ClientSecret = settings.Value.ClientSecret,
+            RedirectUri = new Uri(settings.Value.RedirectUri, UriKind.Absolute),
+            Scopes = { "openid", "profile", "offline_access" }
+        }));
 
     // YARP reverse proxy with Bearer token propagation: the proxy pipeline obtains the session's token
     // (SessionAccessTokenMiddleware), the transform attaches it.
-    var (routes, clusters) = ProxyConfig.Build(bffOptions);
     builder.Services.AddReverseProxy()
-        .LoadFromMemory(routes, clusters)
         .AddTransforms(context => context.RequestTransforms.Add(new TokenPropagationTransform()));
+    builder.Services.AddSingleton<IProxyConfigProvider>(services =>
+    {
+        var (routes, clusters) = ProxyConfig.Build(services.GetRequiredService<IOptions<UserBffOptions>>().Value);
+        return new InMemoryConfigProvider(routes, clusters);
+    });
 
     var app = builder.Build();
 
