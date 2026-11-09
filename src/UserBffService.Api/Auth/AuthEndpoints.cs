@@ -76,7 +76,6 @@ public static class AuthEndpoints
             AccessToken = accessToken,
             RefreshToken = refreshToken,
             AccessTokenExpiresAtUtc = AccessTokenExpiry(tokens),
-            RefreshTokenExpiresAtUtc = DateTimeOffset.UtcNow.AddDays(14),
             UserId = userId
         };
 

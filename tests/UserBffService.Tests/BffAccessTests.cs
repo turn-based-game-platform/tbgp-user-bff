@@ -504,7 +504,6 @@ public sealed class BffAccessTests
             AccessToken = SessionAccessToken,
             RefreshToken = SessionRefreshToken,
             AccessTokenExpiresAtUtc = DateTimeOffset.UtcNow.Add(accessTokenExpiresIn ?? TimeSpan.FromHours(1)),
-            RefreshTokenExpiresAtUtc = DateTimeOffset.UtcNow.AddDays(14),
             UserId = Guid.CreateVersion7().ToString()
         };
 

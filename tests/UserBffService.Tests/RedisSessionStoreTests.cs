@@ -63,7 +63,6 @@ public sealed class RedisSessionStoreTests
             AccessToken = "access-token",
             RefreshToken = "refresh-token",
             AccessTokenExpiresAtUtc = DateTimeOffset.UtcNow.AddMinutes(5),
-            RefreshTokenExpiresAtUtc = DateTimeOffset.UtcNow.AddDays(14),
             UserId = Guid.CreateVersion7().ToString()
         };
 
@@ -94,7 +93,6 @@ public sealed class RedisSessionStoreTests
             AccessToken = "access-token",
             RefreshToken = "refresh-token",
             AccessTokenExpiresAtUtc = DateTimeOffset.UtcNow.AddMinutes(5),
-            RefreshTokenExpiresAtUtc = DateTimeOffset.UtcNow.AddDays(14),
             UserId = Guid.CreateVersion7().ToString()
         };
 
