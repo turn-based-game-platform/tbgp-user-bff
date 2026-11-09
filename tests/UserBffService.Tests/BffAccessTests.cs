@@ -39,7 +39,7 @@ public sealed class BffAccessTests
     [OneTimeSetUp]
     public async Task OneTimeSetUp()
     {
-        _redis = new RedisBuilder("redis:7-alpine").Build();
+        _redis = new RedisBuilder(TestImages.Redis).Build();
         await _redis.StartAsync();
         _identity = await FakeIdentityServer.StartAsync();
 
@@ -303,15 +303,14 @@ public sealed class BffAccessTests
     // ── the session store fails ──────────────────────────────────────────────────────────────────
 
     [Test]
-    public async Task SessionStoreDown_ShouldBeATypedError()
+    public async Task SessionStoreDown_ShouldBe503_WithRetryAfter()
     {
         using var client = Client(_bffWithRedisDown, "any-session-id");
 
         var response = await client.GetAsync("/api/platform/version");
 
-        // Until the platform libraries map transient infrastructure failures to 503 (ROADMAP D18), a failing
-        // session store is the platform's typed 500.
-        await ShouldBeProblem(response, HttpStatusCode.InternalServerError, "General.Internal");
+        await ShouldBeProblem(response, HttpStatusCode.ServiceUnavailable, "General.ServiceUnavailable");
+        response.Headers.RetryAfter!.Delta.Should().Be(GlobalExceptionHandler.TransientFailureRetryAfter);
     }
 
     [Test]

@@ -2,6 +2,7 @@ using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.Caching.StackExchangeRedis;
 using Microsoft.Extensions.Options;
 using Platform.Shared.Kernel.Serialization;
+using Platform.Shared.Testing;
 using Testcontainers.Redis;
 using TurnBasedGame.UserBffService.Api;
 using TurnBasedGame.UserBffService.Api.Auth;
@@ -22,7 +23,7 @@ public sealed class RedisSessionStoreTests
     [OneTimeSetUp]
     public async Task OneTimeSetUp()
     {
-        _redis = new RedisBuilder("redis:7-alpine").Build();
+        _redis = new RedisBuilder(TestImages.Redis).Build();
         await _redis.StartAsync();
 
         var cache = new RedisCache(new RedisCacheOptions

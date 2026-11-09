@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The proxy obtains the session's access token before forwarding**, as a step of the proxy pipeline (the transform only attaches it): an unreachable Identity Service during a refresh → 502 `General.UpstreamFailure` with the session kept; a refresh token the Identity Service rejects → 401, the session deleted and the cookie cleared.
 - **A crash at startup exits with a failure code** (it was logged and swallowed, so the orchestrator saw a clean exit).
 - **Explicit nulls** (`Platform.Shared.*` **1.10.0**): the BFF's own responses and its Redis session entries write a null property as `"field": null` instead of omitting it. Proxied responses are the services' own.
+- **The client's address behind a proxy** is read from `X-Forwarded-For` only when the request comes from a proxy listed in `ForwardedHeaders:KnownProxies` / `ForwardedHeaders:KnownNetworks` (none by default — the header is ignored), so the limits per address and the logs see the player, not the proxy (`Platform.Shared.*` **1.21.0**).
 
 ### Removed
 
@@ -31,10 +32,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Logout with the Identity Service down** answered 500 and left the session alive. The session and the cookie now go first; revoking the refresh token is best effort.
 - **The notification hub could not be reached through the BFF.** The proxy route matched only the exact path `/hubs/notifications`, so a SignalR client's negotiation (`/hubs/notifications/negotiate`) got 404; the route now covers the whole hub path.
 - **`/ready` answered 500 and checked nothing.** It now checks Redis, the session store (`Platform.Shared.*` **1.13.0**): while Redis is down the BFF is unready (503) but alive.
+- **A session store that was temporarily unreachable answered 500** (`General.Internal`); it now answers `503 General.ServiceUnavailable` with `Retry-After` (`Platform.Shared.*` **1.21.0**). A request the client aborted is no longer logged as an error.
 
 ### Dependencies
 
-- Bumped `Platform.Shared.*` to **1.10.0**, then **1.11.0**, then **1.13.0**.
+- Bumped `Platform.Shared.*` to **1.10.0**, then **1.11.0**, then **1.13.0**, then **1.21.0**; the tests run on the platform's Redis 8.6, the version the local stack runs (they ran on Redis 7).
 - Dropped `StackExchange.Redis` (only the removed presence used it directly; Redis comes through `Platform.Shared.Caching`) and the tests' unused `NSubstitute`.
 
 ## [0.2.2] - 2026-10-27
