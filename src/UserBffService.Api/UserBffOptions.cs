@@ -2,7 +2,8 @@ namespace TurnBasedGame.UserBffService.Api;
 
 /// <summary>
 /// Strongly-typed BFF configuration (downstream service addresses, auth, session).
-/// Read from the "Bff" configuration section — no hardcoded URLs in code.
+/// Read from the "Bff" configuration section — no hardcoded URLs in code; checked at start
+/// by <see cref="UserBffOptionsValidator"/>.
 /// </summary>
 public sealed class UserBffOptions
 {
@@ -24,7 +25,4 @@ public sealed class UserBffOptions
 
     /// <summary>Refresh the access token when it is within this window of expiry.</summary>
     public TimeSpan RefreshWindow { get; init; } = TimeSpan.FromSeconds(60);
-
-    /// <summary>A player counts as online if last seen within this activity window.</summary>
-    public TimeSpan PresenceWindow { get; init; } = TimeSpan.FromSeconds(120);
 }

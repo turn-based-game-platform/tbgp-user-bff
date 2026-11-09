@@ -11,6 +11,6 @@ public sealed class PlatformOptions
 {
     public const string SectionName = "Platform";
 
-    /// <summary>The platform release version (e.g. "0.2.0") — not any single service's version.</summary>
-    public string Version { get; init; } = "0.0.0";
+    /// <summary>The platform release version (e.g. "0.2.0") — not any single service's version. Required.</summary>
+    public string Version { get; init; } = string.Empty;
 }

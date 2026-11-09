@@ -2,6 +2,7 @@ using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.Caching.StackExchangeRedis;
 using Microsoft.Extensions.Options;
 using Platform.Shared.Kernel.Serialization;
+using Platform.Shared.Testing;
 using Testcontainers.Redis;
 using TurnBasedGame.UserBffService.Api;
 using TurnBasedGame.UserBffService.Api.Auth;
@@ -22,7 +23,7 @@ public sealed class RedisSessionStoreTests
     [OneTimeSetUp]
     public async Task OneTimeSetUp()
     {
-        _redis = new RedisBuilder("redis:7-alpine").Build();
+        _redis = new RedisBuilder(TestImages.Redis).Build();
         await _redis.StartAsync();
 
         var cache = new RedisCache(new RedisCacheOptions
@@ -58,16 +59,16 @@ public sealed class RedisSessionStoreTests
         var session = new BffSession
         {
             SessionId = Guid.CreateVersion7().ToString("N"),
+            StoreKey = SessionSecret.StoreKeyOf(SessionSecret.Create()),
             AccessToken = "access-token",
             RefreshToken = "refresh-token",
             AccessTokenExpiresAtUtc = DateTimeOffset.UtcNow.AddMinutes(5),
-            RefreshTokenExpiresAtUtc = DateTimeOffset.UtcNow.AddDays(14),
             UserId = Guid.CreateVersion7().ToString()
         };
 
         await _store.SaveAsync(session);
 
-        var loaded = await _store.GetAsync(session.SessionId);
+        var loaded = await _store.GetAsync(session.StoreKey);
 
         loaded.Should().NotBeNull();
         loaded!.AccessToken.Should().Be("access-token");
@@ -88,17 +89,17 @@ public sealed class RedisSessionStoreTests
         var session = new BffSession
         {
             SessionId = Guid.CreateVersion7().ToString("N"),
+            StoreKey = SessionSecret.StoreKeyOf(SessionSecret.Create()),
             AccessToken = "access-token",
             RefreshToken = "refresh-token",
             AccessTokenExpiresAtUtc = DateTimeOffset.UtcNow.AddMinutes(5),
-            RefreshTokenExpiresAtUtc = DateTimeOffset.UtcNow.AddDays(14),
             UserId = Guid.CreateVersion7().ToString()
         };
 
         await _store.SaveAsync(session);
-        await _store.DeleteAsync(session.SessionId);
+        await _store.DeleteAsync(session.StoreKey);
 
-        var loaded = await _store.GetAsync(session.SessionId);
+        var loaded = await _store.GetAsync(session.StoreKey);
         loaded.Should().BeNull();
     }
 }
