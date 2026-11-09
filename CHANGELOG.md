@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **BFF session authentication — the default scheme, required everywhere by default.** The session cookie names the server-side session in Redis, and a live session becomes the request's principal. Every route needs a session unless it says otherwise — the proxy routes, the notification hub, `/media` and the BFF's own endpoints; an anonymous request is answered 401 with the platform problem body in the BFF and never reaches a service. Anonymous by declaration: `/login`, `/signin-oidc`, `/logout` and the process's own `/health`, `/ready`, `/version`.
+- **The session cookie holds a random secret.** It was the session's id, which is also what the logs wrote. The cookie now carries 32 random bytes that the server does not keep; the session's key in Redis is their SHA-256, and the logs carry the session's own id, which opens nothing. Sessions opened before this change end.
 - **CSRF header on the API.** Every `/api` request must carry `X-CSRF: 1` (on top of the `SameSite=Strict` cookie); without it → 403 with `errorCode` `Bff.CsrfHeaderMissing`, and nothing is proxied.
 
 ### Changed

@@ -127,27 +127,48 @@ public sealed class BffAccessTests
     {
         TestLog.Arrange("the Identity Service issues access tokens for five minutes, as the platform does");
         _identity.AccessTokenLifetime = TimeSpan.FromMinutes(5);
-        using var browser = _bff.CreateClient(new WebApplicationFactoryClientOptions
-        {
-            AllowAutoRedirect = false,
-            BaseAddress = new Uri("https://localhost")
-        });
-        using var identityPage = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
 
         TestLog.Act("the player goes through the whole sign-in flow");
-        var login = await browser.GetAsync("/login");
-        var authorized = await identityPage.GetAsync(login.Headers.Location);
-        var callback = await browser.GetAsync(authorized.Headers.Location);
+        var (browser, secret) = await SignInAsync();
+        browser.Dispose();
 
         TestLog.Assert("a session with the tokens of the exchange, expiring when the access token does");
-        callback.StatusCode.Should().Be(HttpStatusCode.Redirect, await callback.Content.ReadAsStringAsync());
-        var cookie = callback.Headers.GetValues("Set-Cookie").Single(c => c.StartsWith($"{AuthEndpoints.SessionCookieName}="));
-        var sessionId = cookie.Split(';')[0].Split('=')[1];
-        var session = await GetSessionAsync(_bff, sessionId);
+        var session = await GetSessionAsync(_bff, secret);
         session!.AccessToken.Should().Be(FakeIdentityServer.SignedInAccessToken);
         session.RefreshToken.Should().Be(FakeIdentityServer.SignedInRefreshToken);
         session.UserId.Should().Be(_identity.Subject);
         session.AccessTokenExpiresAtUtc.Should().BeCloseTo(DateTimeOffset.UtcNow.AddMinutes(5), TimeSpan.FromSeconds(30));
+    }
+
+    [Test]
+    public async Task TheCookie_ShouldHoldASecret_ThatOpensTheSession_AndTheServerDoesNotKeep()
+    {
+        TestLog.Arrange("a player who has signed in");
+        var (browser, secret) = await SignInAsync();
+        using (browser)
+        {
+            browser.DefaultRequestHeaders.Add(CsrfHeaderMiddleware.HeaderName, CsrfHeaderMiddleware.HeaderValue);
+
+            TestLog.Act("the browser calls the API with nothing but its cookie");
+            var response = await browser.GetAsync("/api/platform/version");
+
+            TestLog.Assert("the session opens; its id is a UUIDv7 of its own, its key the hash, the secret stored nowhere");
+            response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+            var session = await GetSessionAsync(_bff, secret);
+            Guid.Parse(session!.SessionId).Version.Should().Be(7);
+            session.StoreKey.Should().Be(SessionSecret.StoreKeyOf(secret));
+            JsonSerializer.Serialize(session).Should().NotContain(secret);
+        }
+    }
+
+    [Test]
+    public async Task AnUnknownCookie_ShouldBe401()
+    {
+        using var client = Client(_bff, SessionSecret.Create());
+
+        var response = await client.GetAsync("/api/platform/version");
+
+        await ShouldBeProblem(response, HttpStatusCode.Unauthorized, "General.Unauthorized");
     }
 
     // ── CSRF header ──────────────────────────────────────────────────────────────────────────────
@@ -225,8 +246,8 @@ public sealed class BffAccessTests
     public async Task ProxiedCall_NearExpiry_ShouldRefreshTheTokenFirst()
     {
         TestLog.Arrange("a signed-in player whose access token expires within the refresh window");
-        var sessionId = await SeedSessionAsync(_bff, accessTokenExpiresIn: TimeSpan.FromSeconds(10));
-        using var client = Client(_bff, sessionId);
+        var secret = await SeedSessionAsync(_bff, accessTokenExpiresIn: TimeSpan.FromSeconds(10));
+        using var client = Client(_bff, secret);
 
         TestLog.Act("the player calls a proxied API route");
         var response = await client.GetAsync("/api/players/me");
@@ -235,7 +256,7 @@ public sealed class BffAccessTests
         response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
         _identity.RefreshRequests.Should().Equal(SessionRefreshToken);
         _components.ProxiedAuthorizations.Should().Equal($"Bearer {FakeIdentityServer.RefreshedAccessToken}");
-        var stored = await GetSessionAsync(_bff, sessionId);
+        var stored = await GetSessionAsync(_bff, secret);
         stored!.AccessToken.Should().Be(FakeIdentityServer.RefreshedAccessToken);
         stored.RefreshToken.Should().Be(FakeIdentityServer.RotatedRefreshToken);
     }
@@ -245,15 +266,15 @@ public sealed class BffAccessTests
     {
         TestLog.Arrange("a signed-in player near expiry whose refresh token the Identity Service rejects");
         _identity.RejectRefreshTokens = true;
-        var sessionId = await SeedSessionAsync(_bff, accessTokenExpiresIn: TimeSpan.FromSeconds(10));
-        using var client = Client(_bff, sessionId);
+        var secret = await SeedSessionAsync(_bff, accessTokenExpiresIn: TimeSpan.FromSeconds(10));
+        using var client = Client(_bff, secret);
 
         TestLog.Act("the player calls a proxied API route");
         var response = await client.GetAsync("/api/players/me");
 
         TestLog.Assert("401 in the BFF, the session deleted and the cookie cleared; nothing proxied");
         await ShouldBeProblem(response, HttpStatusCode.Unauthorized, "General.Unauthorized");
-        (await GetSessionAsync(_bff, sessionId)).Should().BeNull();
+        (await GetSessionAsync(_bff, secret)).Should().BeNull();
         response.Headers.GetValues("Set-Cookie").Should().Contain(c => c.StartsWith($"{AuthEndpoints.SessionCookieName}=;"));
         _components.ProxiedAuthorizations.Should().BeEmpty();
     }
@@ -262,15 +283,15 @@ public sealed class BffAccessTests
     public async Task ProxiedCall_WhenTheIdentityServiceIsDown_ShouldBe502_AndKeepTheSession()
     {
         TestLog.Arrange("a signed-in player near expiry; the Identity Service is unreachable");
-        var sessionId = await SeedSessionAsync(_bffWithIdentityDown, accessTokenExpiresIn: TimeSpan.FromSeconds(10));
-        using var client = Client(_bffWithIdentityDown, sessionId);
+        var secret = await SeedSessionAsync(_bffWithIdentityDown, accessTokenExpiresIn: TimeSpan.FromSeconds(10));
+        using var client = Client(_bffWithIdentityDown, secret);
 
         TestLog.Act("the player calls a proxied API route");
         var response = await client.GetAsync("/api/players/me");
 
         TestLog.Assert("an upstream failure, not a sign-out: 502 and the session kept");
         await ShouldBeProblem(response, HttpStatusCode.BadGateway, "General.UpstreamFailure");
-        (await GetSessionAsync(_bffWithIdentityDown, sessionId)).Should().NotBeNull();
+        (await GetSessionAsync(_bffWithIdentityDown, secret)).Should().NotBeNull();
     }
 
     // ── logout ───────────────────────────────────────────────────────────────────────────────────
@@ -279,15 +300,15 @@ public sealed class BffAccessTests
     public async Task Logout_ShouldEndTheSession_AndRevokeTheRefreshToken()
     {
         TestLog.Arrange("a signed-in player");
-        var sessionId = await SeedSessionAsync(_bff);
-        using var client = Client(_bff, sessionId);
+        var secret = await SeedSessionAsync(_bff);
+        using var client = Client(_bff, secret);
 
         TestLog.Act("the player signs out");
         var response = await client.PostAsync("/logout", content: null);
 
         TestLog.Assert("the session deleted, the cookie cleared and the refresh token revoked");
         response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
-        (await GetSessionAsync(_bff, sessionId)).Should().BeNull();
+        (await GetSessionAsync(_bff, secret)).Should().BeNull();
         response.Headers.GetValues("Set-Cookie").Should().Contain(c => c.StartsWith($"{AuthEndpoints.SessionCookieName}=;"));
         _identity.RevokedTokens.Should().Equal(SessionRefreshToken);
     }
@@ -296,15 +317,15 @@ public sealed class BffAccessTests
     public async Task Logout_WhenTheIdentityServiceIsDown_ShouldStillEndTheSession()
     {
         TestLog.Arrange("a signed-in player; the Identity Service is unreachable");
-        var sessionId = await SeedSessionAsync(_bffWithIdentityDown);
-        using var client = Client(_bffWithIdentityDown, sessionId);
+        var secret = await SeedSessionAsync(_bffWithIdentityDown);
+        using var client = Client(_bffWithIdentityDown, secret);
 
         TestLog.Act("the player signs out");
         var response = await client.PostAsync("/logout", content: null);
 
         TestLog.Assert("signed out here anyway: the session deleted, the cookie cleared");
         response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
-        (await GetSessionAsync(_bffWithIdentityDown, sessionId)).Should().BeNull();
+        (await GetSessionAsync(_bffWithIdentityDown, secret)).Should().BeNull();
         response.Headers.GetValues("Set-Cookie").Should().Contain(c => c.StartsWith($"{AuthEndpoints.SessionCookieName}=;"));
     }
 
@@ -356,7 +377,7 @@ public sealed class BffAccessTests
     /// A client of the BFF over HTTPS (the OpenIddict client refuses the sign-in flow over plain HTTP outside
     /// Development), with the session cookie and the CSRF header the player SPA would send.
     /// </summary>
-    private static HttpClient Client(WebApplicationFactory<Program> bff, string? sessionId = null, bool csrf = true)
+    private static HttpClient Client(WebApplicationFactory<Program> bff, string? secret = null, bool csrf = true)
     {
         var client = bff.CreateClient(new WebApplicationFactoryClientOptions
         {
@@ -364,9 +385,9 @@ public sealed class BffAccessTests
             BaseAddress = new Uri("https://localhost")
         });
 
-        if (sessionId is not null)
+        if (secret is not null)
         {
-            client.DefaultRequestHeaders.Add("Cookie", $"{AuthEndpoints.SessionCookieName}={sessionId}");
+            client.DefaultRequestHeaders.Add("Cookie", $"{AuthEndpoints.SessionCookieName}={secret}");
         }
 
         if (csrf)
@@ -377,11 +398,32 @@ public sealed class BffAccessTests
         return client;
     }
 
+    /// <summary>The whole sign-in flow, as a browser goes through it; the browser keeps its cookies.</summary>
+    private async Task<(HttpClient Browser, string Secret)> SignInAsync()
+    {
+        var browser = _bff.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false,
+            BaseAddress = new Uri("https://localhost")
+        });
+        using var identityPage = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
+
+        var login = await browser.GetAsync("/login");
+        var authorized = await identityPage.GetAsync(login.Headers.Location);
+        var callback = await browser.GetAsync(authorized.Headers.Location);
+
+        callback.StatusCode.Should().Be(HttpStatusCode.Redirect, await callback.Content.ReadAsStringAsync());
+        var cookie = callback.Headers.GetValues("Set-Cookie").Single(c => c.StartsWith($"{AuthEndpoints.SessionCookieName}="));
+        return (browser, cookie.Split(';')[0].Split('=')[1]);
+    }
+
     private static async Task<string> SeedSessionAsync(WebApplicationFactory<Program> bff, TimeSpan? accessTokenExpiresIn = null)
     {
+        var secret = SessionSecret.Create();
         var session = new BffSession
         {
             SessionId = Guid.CreateVersion7().ToString("N"),
+            StoreKey = SessionSecret.StoreKeyOf(secret),
             AccessToken = SessionAccessToken,
             RefreshToken = SessionRefreshToken,
             AccessTokenExpiresAtUtc = DateTimeOffset.UtcNow.Add(accessTokenExpiresIn ?? TimeSpan.FromHours(1)),
@@ -391,13 +433,13 @@ public sealed class BffAccessTests
 
         using var scope = bff.Services.CreateScope();
         await scope.ServiceProvider.GetRequiredService<ISessionStore>().SaveAsync(session);
-        return session.SessionId;
+        return secret;
     }
 
-    private static async Task<BffSession?> GetSessionAsync(WebApplicationFactory<Program> bff, string sessionId)
+    private static async Task<BffSession?> GetSessionAsync(WebApplicationFactory<Program> bff, string secret)
     {
         using var scope = bff.Services.CreateScope();
-        return await scope.ServiceProvider.GetRequiredService<ISessionStore>().GetAsync(sessionId);
+        return await scope.ServiceProvider.GetRequiredService<ISessionStore>().GetAsync(SessionSecret.StoreKeyOf(secret));
     }
 
     private static async Task ShouldBeProblem(HttpResponseMessage response, HttpStatusCode status, string errorCode)

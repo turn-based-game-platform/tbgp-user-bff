@@ -59,6 +59,7 @@ public sealed class RedisSessionStoreTests
         var session = new BffSession
         {
             SessionId = Guid.CreateVersion7().ToString("N"),
+            StoreKey = SessionSecret.StoreKeyOf(SessionSecret.Create()),
             AccessToken = "access-token",
             RefreshToken = "refresh-token",
             AccessTokenExpiresAtUtc = DateTimeOffset.UtcNow.AddMinutes(5),
@@ -68,7 +69,7 @@ public sealed class RedisSessionStoreTests
 
         await _store.SaveAsync(session);
 
-        var loaded = await _store.GetAsync(session.SessionId);
+        var loaded = await _store.GetAsync(session.StoreKey);
 
         loaded.Should().NotBeNull();
         loaded!.AccessToken.Should().Be("access-token");
@@ -89,6 +90,7 @@ public sealed class RedisSessionStoreTests
         var session = new BffSession
         {
             SessionId = Guid.CreateVersion7().ToString("N"),
+            StoreKey = SessionSecret.StoreKeyOf(SessionSecret.Create()),
             AccessToken = "access-token",
             RefreshToken = "refresh-token",
             AccessTokenExpiresAtUtc = DateTimeOffset.UtcNow.AddMinutes(5),
@@ -97,9 +99,9 @@ public sealed class RedisSessionStoreTests
         };
 
         await _store.SaveAsync(session);
-        await _store.DeleteAsync(session.SessionId);
+        await _store.DeleteAsync(session.StoreKey);
 
-        var loaded = await _store.GetAsync(session.SessionId);
+        var loaded = await _store.GetAsync(session.StoreKey);
         loaded.Should().BeNull();
     }
 }
