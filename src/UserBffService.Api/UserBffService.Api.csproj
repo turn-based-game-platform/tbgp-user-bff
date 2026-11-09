@@ -10,7 +10,6 @@
 
   <ItemGroup>
     <PackageReference Include="Platform.Shared.Web" />
-    <PackageReference Include="Platform.Shared.Security" />
     <PackageReference Include="Platform.Shared.Caching" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
     <PackageReference Include="Yarp.ReverseProxy" />
