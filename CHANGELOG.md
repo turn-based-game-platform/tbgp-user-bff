@@ -21,11 +21,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The proxy obtains the session's access token before forwarding**, as a step of the proxy pipeline (the transform only attaches it): an unreachable Identity Service during a refresh → 502 `General.UpstreamFailure` with the session kept; a refresh token the Identity Service rejects → 401, the session deleted and the cookie cleared.
 - **A crash at startup exits with a failure code** (it was logged and swallowed, so the orchestrator saw a clean exit).
 - **Explicit nulls** (`Platform.Shared.*` **1.10.0**): the BFF's own responses and its Redis session entries write a null property as `"field": null` instead of omitting it. Proxied responses are the services' own.
+- **The BFF does not start without valid settings** (`Platform.Shared.*` **1.21.0** and its own sections): `Bff` (every address absolute http(s), the client's id and secret, a positive session lifetime), `Platform:Version` (it fell back to `0.0.0`), `RateLimiting` and `ForwardedHeaders` — a missing or invalid value stops the start with the key's name.
+- **Reads have a rate limit of their own** (`Platform.Shared.*` **1.21.0**): GET and HEAD under `/api`, per player, `RateLimiting:ReadPermitLimit` (300) per `RateLimiting:ReadWindowSeconds` (60), counted apart from writes; PATCH now counts as a write.
+- **Log levels come only from `Logging:LogLevel`** (`Platform.Shared.*` **1.21.0**): Serilog writes, it no longer filters (`Serilog:MinimumLevel` is gone).
 - **The client's address behind a proxy** is read from `X-Forwarded-For` only when the request comes from a proxy listed in `ForwardedHeaders:KnownProxies` / `ForwardedHeaders:KnownNetworks` (none by default — the header is ignored), so the limits per address and the logs see the player, not the proxy (`Platform.Shared.*` **1.21.0**).
 
 ### Removed
 
-- **The composites `/api/dashboard` and `/api/players/online`, and the BFF's presence** (the `presence:online` sorted set and its heartbeat on every request): the SPA composes its screens from the ordinary routes, and presence moves to the Identity Service. Until it does, `/api/players/online` reaches the Identity Service's own route through the proxy.
+- **The composites `/api/dashboard` and `/api/players/online`, and the BFF's presence** (the `presence:online` sorted set and its heartbeat on every request): the SPA composes its screens from the ordinary routes, and presence moves to the Identity Service. Until it does, `/api/players/online` answers 404.
 
 ### Fixed
 
@@ -39,7 +42,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Dependencies
 
 - Bumped `Platform.Shared.*` to **1.10.0**, then **1.11.0**, then **1.13.0**, then **1.21.0**; the tests run on the platform's Redis 8.6, the version the local stack runs (they ran on Redis 7).
-- Dropped `StackExchange.Redis` (only the removed presence used it directly; Redis comes through `Platform.Shared.Caching`) and the tests' unused `NSubstitute`.
+- Dropped `StackExchange.Redis` (only the removed presence used it directly; Redis comes through `Platform.Shared.Caching`), the unused `Platform.Shared.Security` and the tests' unused `NSubstitute`; the tests read the milestone lines with `Microsoft.Extensions.Diagnostics.Testing` **10.11.0**.
+- CI: the PR pipeline runs on `ubuntu-24.04` (pinned deliberately) with `actions/checkout@v7` and `actions/setup-dotnet@v6` (Node 24).
 
 ## [0.2.2] - 2026-10-27
 
