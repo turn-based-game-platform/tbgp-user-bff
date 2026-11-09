@@ -1,34 +1,37 @@
 # tbgp-user-bff — AI Agent Instructions
 
 ## Project Type
-.NET 10 Backend-for-Frontend (BFF) — thin YARP reverse proxy + composite aggregation. Single project, no Domain/Application/Infrastructure layers.
+.NET 10 Backend-for-Frontend (BFF) — a thin YARP reverse proxy. Single project, no Domain/Application/Infrastructure layers.
 
 ## Domain Responsibility
-The only entry point for the user SPA. Holds OAuth tokens server-side (Redis), exposes an HttpOnly session cookie to the browser, proxies REST/WebSocket to downstream services, aggregates the player dashboard, and **owns presence**: a Redis sorted set `presence:online` (member = userId, score = last-seen unix-ms), written on login and on every authenticated request; online = seen within `PresenceWindow` (120 s).
+The only entry point for the user SPA. Holds OAuth tokens server-side (Redis), exposes an HttpOnly session cookie to the browser and proxies REST/WebSocket to downstream services. It stitches no domain data together: the SPA composes its screens from the ordinary routes, and presence moves to the Identity Service.
 
 ## Technology Stack
 - **Runtime:** .NET 10, C# 14
 - **Proxy:** YARP 2.3 (routes/clusters in code, Bearer token propagation transform)
 - **Auth:** OpenIddict client 7.7.2 (Authorization Code + PKCE) against the Identity Service
 - **Sessions:** Redis via `IDistributedCache` (sliding expiration, server-side token storage), serialized with the platform JSON policy (`AddPlatformJson`)
-- **Rate limiting:** `AddPlatformRateLimiting` (Platform.Shared.Web) — fixed-window on write endpoints, configurable via `RateLimiting` section
+- **Rate limiting:** `AddPlatformRateLimiting` (Platform.Shared.Web) — fixed windows on `/api`, writes and reads each with a limit of their own, the `RateLimiting` section
 - **Logging:** Serilog (console + Seq)
-- **Testing:** NUnit 4, FluentAssertions 7, Testcontainers (Redis)
+- **Testing:** NUnit 4, FluentAssertions 7, Testcontainers (Redis — the platform's `TestImages`), `Platform.Shared.Testing` (`FakeIdentityServer`, the OIDC authority), `Microsoft.Extensions.Diagnostics.Testing` (`FakeLogger`, for the milestone lines)
 
 ## Forbidden Patterns
-- **Tokens on the frontend** — the browser only ever sees a `SessionId` cookie; access/refresh tokens live in Redis only (blueprint §12.1)
+- **Tokens on the frontend** — the browser only ever holds a random secret in a cookie; access/refresh tokens live in Redis only (blueprint §12.1)
 - **Password grant** — Authorization Code + PKCE only
 - **Controllers** — Minimal APIs only
-- **Business logic** — the BFF aggregates and proxies; it owns no domain
+- **Business logic and composites of domain data** — the BFF proxies; it owns no domain
 - **try/catch in endpoints** — centralized `IExceptionHandler` via `Platform.Shared.Web`
 - **Hardcoded downstream URLs** — service addresses come from configuration
 
 ## Architectural Rules
 - **Single project:** `TurnBasedGame.UserBffService.Api` (`.Api` suffix — any HTTP API project carries it, blueprint §21)
-- **Session cookie:** `HttpOnly`, `Secure`, `SameSite=Strict`
-- **Silent refresh:** check access-token expiry before each downstream call; refresh via `TokenService` when within 60s of expiry
+- **Session cookie:** `HttpOnly`, `Secure`, `SameSite=Strict`; its value is a random secret (`SessionSecret`, 32 bytes) the server does not keep. The session's key in Redis is the secret's SHA-256, and the session's own id (a UUIDv7) is what the logs carry
+- **Access:** the BFF session is the default authentication scheme and a fallback policy requires it everywhere; an exception declares `.AllowAnonymous()`. Every `/api` request carries `X-CSRF: 1`
+- **Silent refresh:** check access-token expiry before each downstream call; refresh via `TokenService` when within `Bff:RefreshWindow` of expiry. It runs as a step of the proxy pipeline (`SessionAccessTokenMiddleware`), the transform only attaches the token: YARP turns an exception from a transform into a bare 502
 - **Logout:** delete Redis session + revoke refresh token at Identity (`/connect/revoke`) + clear cookie
-- **Composite endpoints:** timeout + fallback; a failing downstream service degrades gracefully (`degraded` flag + `unavailableServices` list)
+- **Temporary failures:** a session store that cannot be reached is a 503 + `Retry-After`, an Identity Service that cannot be reached during a refresh a 502 with the session kept
+- **Settings checked at start:** `Bff` (`UserBffOptions.Read`, at registration: the proxy and the OpenIddict client are built from it), `Platform:Version`, `RateLimiting`, `ForwardedHeaders` — a missing or invalid value stops the start with the key's name
+- **Logs:** levels only from `Logging:LogLevel`; explicit lines are source-generated (`Auth/BffLog.cs`): a sign-in, a sign-out, a session ended by a rejected refresh token. A line names the session by its own id and never carries the cookie's secret or a token
 - **Seq sink:** `Serilog.Sinks.Seq` in addition to console; `serverUrl` configurable via env var
 
 ## Naming Conventions
@@ -43,14 +46,12 @@ The only entry point for the user SPA. Holds OAuth tokens server-side (Redis), e
 | `GET` | `/login` | Start Authorization Code + PKCE flow |
 | `GET` | `/signin-oidc` | OAuth callback (store tokens, set cookie) |
 | `POST` | `/logout` | Delete session + revoke + clear cookie |
-| `GET` | `/api/dashboard` | Composite dashboard (presence + Identity + Chat + Game) |
-| `GET` | `/api/players/online` | Composite: presence set → Identity `/players/by-ids` (wins over the `/api/players/**` proxy) |
-| `GET` | `/api/platform/version` | Anonymous — the platform (bundle) version from `Platform:Version` |
+| `GET` | `/api/platform/version` | The platform (bundle) version from `Platform:Version`; a session required |
 | `GET` | `/version`, `/health`, `/ready` | This BFF's own build version + probes |
-| `*` | `/api/**`, `/hubs/notifications`, `/media/**` | YARP proxy |
+| `*` | `/api/players/**`, `/api/conversations/**`, `/api/invites/**`, `/api/sessions/**`, `/hubs/notifications/**`, `/media/**` | YARP proxy |
 
 ## Commits & versioning
-- `type(scope): description`, single line, no body, no co-author. Scope = the area in this repo: `auth`, `proxy`, `dashboard`, `presence`, `versioning`, `deps`, `release`.
+- `type(scope): description`, single line, no body, no co-author. Scope = the area in this repo: `auth`, `proxy`, `config`, `logging`, `versioning`, `fixtures`, `workflows`, `deps`, `release`.
 - Own SemVer in `<VersionPrefix>` (`Directory.Build.props`) + `CHANGELOG.md` + git tag `vX.Y.Z` when a feature/fix lands; a dependency-only bump goes under `### Dependencies` without a version bump.
 - `Platform:Version` (appsettings) is the **platform** release version — set manually by the owner when a platform release is declared; it is not this BFF's version.
 
