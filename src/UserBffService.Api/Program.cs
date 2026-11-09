@@ -28,16 +28,17 @@ try
     builder.Services.AddPlatformRateLimiting(builder.Configuration);
 
     // Strongly-typed BFF configuration (downstream URLs, auth, session).
+    var bffOptions = UserBffOptions.Read(builder.Configuration);
     builder.Services.AddOptions<UserBffOptions>()
-        .Bind(builder.Configuration.GetSection(UserBffOptions.SectionName))
-        .ValidateOnStart();
-    var bffOptions = builder.Configuration.GetSection(UserBffOptions.SectionName).Get<UserBffOptions>()
-        ?? throw new InvalidOperationException("Bff configuration section is required.");
+        .Bind(builder.Configuration.GetSection(UserBffOptions.SectionName));
 
     // Platform release version (the product bundle) served to the SPA; separate from this BFF's own
     // build version. Source of truth is the platform BOM (release-train.md); set per deploy.
     builder.Services.AddOptions<PlatformOptions>()
         .Bind(builder.Configuration.GetSection(PlatformOptions.SectionName))
+        .Validate(
+            options => !string.IsNullOrWhiteSpace(options.Version),
+            $"{PlatformOptions.SectionName}:{nameof(PlatformOptions.Version)} is required.")
         .ValidateOnStart();
 
     // Shared Redis: one pooled connection serving IDistributedCache (server-side BFF
