@@ -17,8 +17,8 @@ namespace TurnBasedGame.UserBffService.Tests;
 
 /// <summary>
 /// Access to the User BFF over HTTP — the real host against a real Redis, its OpenIddict client against a
-/// protocol-level stand-in for the Identity Service (<see cref="FakeIdentityServer"/>, which also plays the
-/// downstream service behind <c>/api/players/**</c>). A session is required by default, the CSRF header on
+/// protocol-level stand-in for the Identity Service (<see cref="FakeIdentityServer"/>), the services behind the
+/// proxy played by <see cref="FakeComponents"/>. A session is required by default, the CSRF header on
 /// every API call; the session's token reaches the service, is refreshed near expiry, and a rejected refresh
 /// ends the session.
 /// </summary>
@@ -32,6 +32,7 @@ public sealed class BffAccessTests
 
     private RedisContainer _redis = null!;
     private FakeIdentityServer _identity = null!;
+    private FakeComponents _components = null!;
     private WebApplicationFactory<Program> _bff = null!;
     private WebApplicationFactory<Program> _bffWithIdentityDown = null!;
     private WebApplicationFactory<Program> _bffWithRedisDown = null!;
@@ -42,11 +43,13 @@ public sealed class BffAccessTests
         _redis = new RedisBuilder(TestImages.Redis).Build();
         await _redis.StartAsync();
         _identity = await FakeIdentityServer.StartAsync();
+        _components = await FakeComponents.StartAsync();
 
         var identityUrl = _identity.BaseAddress.AbsoluteUri;
-        _bff = CreateBff(_redis.GetConnectionString(), identityUrl, identityUrl);
+        var componentsUrl = _components.BaseAddress.AbsoluteUri;
+        _bff = CreateBff(_redis.GetConnectionString(), identityUrl, componentsUrl);
         _bffWithIdentityDown = CreateBff(_redis.GetConnectionString(), ClosedPort, ClosedPort);
-        _bffWithRedisDown = CreateBff("127.0.0.1:9,connectTimeout=500", identityUrl, identityUrl);
+        _bffWithRedisDown = CreateBff("127.0.0.1:9,connectTimeout=500", identityUrl, componentsUrl);
     }
 
     [OneTimeTearDown]
@@ -55,12 +58,17 @@ public sealed class BffAccessTests
         await _bffWithRedisDown.DisposeAsync();
         await _bffWithIdentityDown.DisposeAsync();
         await _bff.DisposeAsync();
+        await _components.DisposeAsync();
         await _identity.DisposeAsync();
         await _redis.DisposeAsync();
     }
 
     [SetUp]
-    public void SetUp() => _identity.Reset();
+    public void SetUp()
+    {
+        _identity.Reset();
+        _components.Reset();
+    }
 
     // ── a session is required by default ─────────────────────────────────────────────────────────
 
@@ -76,7 +84,7 @@ public sealed class BffAccessTests
         var response = await client.GetAsync(path);
 
         await ShouldBeProblem(response, HttpStatusCode.Unauthorized, "General.Unauthorized");
-        _identity.ProxiedAuthorizations.Should().BeEmpty();
+        _components.ProxiedAuthorizations.Should().BeEmpty();
     }
 
     [TestCase("/health")]
@@ -155,7 +163,7 @@ public sealed class BffAccessTests
 
         TestLog.Assert("refused in the BFF with the CSRF error code; nothing reached the service");
         await ShouldBeProblem(response, HttpStatusCode.Forbidden, CsrfHeaderMiddleware.ErrorCode);
-        _identity.ProxiedAuthorizations.Should().BeEmpty();
+        _components.ProxiedAuthorizations.Should().BeEmpty();
     }
 
     // ── the BFF's own endpoints ──────────────────────────────────────────────────────────────────
@@ -195,7 +203,7 @@ public sealed class BffAccessTests
 
         TestLog.Assert("the service received the session's token; no refresh happened");
         response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
-        _identity.ProxiedAuthorizations.Should().Equal($"Bearer {SessionAccessToken}");
+        _components.ProxiedAuthorizations.Should().Equal($"Bearer {SessionAccessToken}");
         _identity.RefreshRequests.Should().BeEmpty();
     }
 
@@ -210,7 +218,7 @@ public sealed class BffAccessTests
 
         TestLog.Assert("the negotiation reached the Notification Service with the session's token");
         response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
-        _identity.ProxiedAuthorizations.Should().Equal($"Bearer {SessionAccessToken}");
+        _components.ProxiedAuthorizations.Should().Equal($"Bearer {SessionAccessToken}");
     }
 
     [Test]
@@ -226,7 +234,7 @@ public sealed class BffAccessTests
         TestLog.Assert("refreshed with the session's refresh token; the service got the new token; the rotated tokens are stored");
         response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
         _identity.RefreshRequests.Should().Equal(SessionRefreshToken);
-        _identity.ProxiedAuthorizations.Should().Equal($"Bearer {FakeIdentityServer.RefreshedAccessToken}");
+        _components.ProxiedAuthorizations.Should().Equal($"Bearer {FakeIdentityServer.RefreshedAccessToken}");
         var stored = await GetSessionAsync(_bff, sessionId);
         stored!.AccessToken.Should().Be(FakeIdentityServer.RefreshedAccessToken);
         stored.RefreshToken.Should().Be(FakeIdentityServer.RotatedRefreshToken);
@@ -247,7 +255,7 @@ public sealed class BffAccessTests
         await ShouldBeProblem(response, HttpStatusCode.Unauthorized, "General.Unauthorized");
         (await GetSessionAsync(_bff, sessionId)).Should().BeNull();
         response.Headers.GetValues("Set-Cookie").Should().Contain(c => c.StartsWith($"{AuthEndpoints.SessionCookieName}=;"));
-        _identity.ProxiedAuthorizations.Should().BeEmpty();
+        _components.ProxiedAuthorizations.Should().BeEmpty();
     }
 
     [Test]
