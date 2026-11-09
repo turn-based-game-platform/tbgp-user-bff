@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Testing;
 using Platform.Shared.Caching;
 using Platform.Shared.Kernel.Serialization;
 using Platform.Shared.Testing;
@@ -352,6 +353,52 @@ public sealed class BffAccessTests
         response.Headers.GetValues("Set-Cookie").Should().Contain(c => c.StartsWith($"{AuthEndpoints.SessionCookieName}=;"));
     }
 
+    // ── the milestones in the log ────────────────────────────────────────────────────────────────
+
+    [Test]
+    public async Task SigningInAndOut_ShouldWriteALineEach_NamingTheSession_NeverItsSecret()
+    {
+        TestLog.Arrange("a player of a known account who has signed in");
+        _identity.Subject = Guid.CreateVersion7().ToString();
+        var (browser, secret) = await SignInAsync();
+        var session = await GetSessionAsync(_bff, secret);
+
+        TestLog.Act("the player signs out");
+        using (browser)
+        {
+            (await browser.PostAsync("/logout", content: null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        TestLog.Assert("one line each, the account on the sign-in; the cookie's secret in no line");
+        var signedIn = Lines(nameof(BffLog.SignedIn), session!.SessionId).Should().ContainSingle().Subject;
+        signedIn.Level.Should().Be(LogLevel.Information);
+        signedIn.StructuredState.Should().Contain(new KeyValuePair<string, string?>("UserId", _identity.Subject));
+        Lines(nameof(BffLog.SignedOut), session.SessionId).Should().ContainSingle();
+        _bff.Services.GetFakeLogCollector().GetSnapshot().Should().NotContain(record => record.Message.Contains(secret));
+    }
+
+    [Test]
+    public async Task ARejectedRefreshToken_ShouldWriteThatTheSessionEnded()
+    {
+        TestLog.Arrange("a session near expiry whose refresh token the Identity Service rejects");
+        _identity.RejectRefreshTokens = true;
+        var secret = await SeedSessionAsync(_bff, accessTokenExpiresIn: TimeSpan.FromSeconds(10));
+        var session = await GetSessionAsync(_bff, secret);
+        using var client = Client(_bff, secret);
+
+        TestLog.Act("the player calls a proxied route");
+        await client.GetAsync("/api/players/me");
+
+        TestLog.Assert("one line naming the session");
+        Lines(nameof(BffLog.SessionClosed), session!.SessionId).Should().ContainSingle()
+            .Which.Level.Should().Be(LogLevel.Information);
+    }
+
+    private List<FakeLogRecord> Lines(string name, string sessionId) =>
+        [.. _bff.Services.GetFakeLogCollector().GetSnapshot().Where(record => record.Id.Name == name
+            && record.StructuredState != null
+            && record.StructuredState.Contains(new KeyValuePair<string, string?>("SessionId", sessionId)))];
+
     // ── the session store fails ──────────────────────────────────────────────────────────────────
 
     [Test]
@@ -400,6 +447,7 @@ public sealed class BffAccessTests
             }
 
             builder.ConfigureLogging(logging => logging.AddPlatformTestLogging());
+            builder.ConfigureServices(services => services.AddLogging(logging => logging.AddFakeLogging()));
         });
 
     /// <summary>

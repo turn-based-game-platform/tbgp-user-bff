@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **`GET /api/platform/version` requires a session** (it was anonymous): visitors who have not signed in see the sign-in or landing screen, not the build.
+- **The sign-in milestones are logged:** a sign-in, a sign-out and a session ended by a rejected refresh token each write one Information line naming the session by its own id; a sign-in also names the account. No line carries the cookie's secret or a token. Every line is a source-generated method (`[LoggerMessage]`).
 - **The error pipeline runs first.** `UsePlatformWeb()` now comes right after request logging, so a failure anywhere below it and every bodyless error status (401, 403, 404, 429, 502) answer with `errorCode` + `traceId`.
 - **The proxy obtains the session's access token before forwarding**, as a step of the proxy pipeline (the transform only attaches it): an unreachable Identity Service during a refresh → 502 `General.UpstreamFailure` with the session kept; a refresh token the Identity Service rejects → 401, the session deleted and the cookie cleared.
 - **A crash at startup exits with a failure code** (it was logged and swallowed, so the orchestrator saw a clean exit).
