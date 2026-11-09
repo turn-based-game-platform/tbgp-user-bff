@@ -114,6 +114,34 @@ public sealed class BffAccessTests
         response.Headers.Location!.AbsoluteUri.Should().StartWith(new Uri(_identity.BaseAddress, "connect/authorize").AbsoluteUri);
     }
 
+    [Test]
+    public async Task SignIn_ShouldKeepTheAccessTokensOwnExpiry()
+    {
+        TestLog.Arrange("the Identity Service issues access tokens for five minutes, as the platform does");
+        _identity.AccessTokenLifetime = TimeSpan.FromMinutes(5);
+        using var browser = _bff.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false,
+            BaseAddress = new Uri("https://localhost")
+        });
+        using var identityPage = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
+
+        TestLog.Act("the player goes through the whole sign-in flow");
+        var login = await browser.GetAsync("/login");
+        var authorized = await identityPage.GetAsync(login.Headers.Location);
+        var callback = await browser.GetAsync(authorized.Headers.Location);
+
+        TestLog.Assert("a session with the tokens of the exchange, expiring when the access token does");
+        callback.StatusCode.Should().Be(HttpStatusCode.Redirect, await callback.Content.ReadAsStringAsync());
+        var cookie = callback.Headers.GetValues("Set-Cookie").Single(c => c.StartsWith($"{AuthEndpoints.SessionCookieName}="));
+        var sessionId = cookie.Split(';')[0].Split('=')[1];
+        var session = await GetSessionAsync(_bff, sessionId);
+        session!.AccessToken.Should().Be(FakeIdentityServer.SignedInAccessToken);
+        session.RefreshToken.Should().Be(FakeIdentityServer.SignedInRefreshToken);
+        session.UserId.Should().Be(_identity.Subject);
+        session.AccessTokenExpiresAtUtc.Should().BeCloseTo(DateTimeOffset.UtcNow.AddMinutes(5), TimeSpan.FromSeconds(30));
+    }
+
     // ── CSRF header ──────────────────────────────────────────────────────────────────────────────
 
     [Test]
@@ -312,6 +340,7 @@ public sealed class BffAccessTests
             builder.UseSetting("Bff:GameUrl", ClosedPort);
             builder.UseSetting("Bff:NotificationUrl", downstreamUrl);
             builder.UseSetting("Bff:MediaUrl", ClosedPort);
+            builder.UseSetting("Bff:RedirectUri", "https://localhost/signin-oidc");
             builder.UseSetting("Platform:Version", PlatformVersion);
             builder.ConfigureLogging(logging => logging.AddPlatformTestLogging());
         });
