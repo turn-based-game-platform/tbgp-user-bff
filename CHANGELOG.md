@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-09
+
 ### Added
 
 - **BFF session authentication — the default scheme, required everywhere by default.** The session cookie names the server-side session in Redis, and a live session becomes the request's principal. Every route needs a session unless it says otherwise — the proxy routes, the notification hub, `/media` and the BFF's own endpoints; an anonymous request is answered 401 with the platform problem body in the BFF and never reaches a service. Anonymous by declaration: `/login`, `/signin-oidc`, `/logout` and the process's own `/health`, `/ready`, `/version`.
@@ -15,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Reports platform release 0.4.0** at `GET /api/platform/version` (`Platform:Version` was 0.3.0).
 - **`GET /api/platform/version` requires a session** (it was anonymous): visitors who have not signed in see the sign-in or landing screen, not the build.
 - **The sign-in milestones are logged:** a sign-in, a sign-out and a session ended by a rejected refresh token each write one Information line naming the session by its own id; a sign-in also names the account. No line carries the cookie's secret or a token. Every line is a source-generated method (`[LoggerMessage]`).
 - **The error pipeline runs first.** `UsePlatformWeb()` now comes right after request logging, so a failure anywhere below it and every bodyless error status (401, 403, 404, 429, 502) answer with `errorCode` + `traceId`.
