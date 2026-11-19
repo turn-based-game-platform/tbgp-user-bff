@@ -25,20 +25,23 @@ The only entry point for the user SPA. Holds OAuth tokens server-side (Redis), e
 
 ## Architectural Rules
 - **Single project:** `TurnBasedGame.UserBffService.Api` (`.Api` suffix — any HTTP API project carries it, blueprint §21)
-- **Session cookie:** `HttpOnly`, `Secure`, `SameSite=Strict`; its value is a random secret (`SessionSecret`, 32 bytes) the server does not keep. The session's key in Redis is the secret's SHA-256, and the session's own id (a UUIDv7) is what the logs carry
+- **Session cookie:** `HttpOnly`, `SameSite=Strict`, `Secure` when the BFF's public address is https; its value is a random secret (`SessionSecret`, 32 bytes) the server does not keep. The session's key in Redis is the secret's SHA-256, and the session's own id (a UUIDv7) is what the logs carry
+- **HTTPS by the public address:** the scheme of `Bff:RedirectUri` decides, never the environment's name — https: the session and correlation cookies are `Secure` and OpenIddict takes the sign-in only over https; a local address over plain http (the local stack) lifts both. `Bff:Authority` and `Bff:RedirectUri` are https, or plain http only when local; anything else stops the start. Behind an edge proxy that takes TLS off, `ForwardedHeaders` must trust it, or every sign-in fails (a 500: a deployment error)
+- **Key ring:** the Data Protection keys (they protect the sign-in's state between `/login` and `/signin-oidc`) live in Redis under `user-bff:data-protection:keys`, application name `user-bff` (`Auth/KeyRing.cs`), unencrypted by choice (`NullXmlEncryptor`) — that Redis holds the sessions' tokens anyway. The OpenIddict client's encryption and signing keys are ephemeral (in memory, new at each start): with Data Protection they protect nothing
 - **Access:** the BFF session is the default authentication scheme and a fallback policy requires it everywhere; an exception declares `.AllowAnonymous()`. Every `/api` request carries `X-CSRF: 1`
 - **Silent refresh:** check access-token expiry before each downstream call; refresh via `TokenService` when within `Bff:RefreshWindow` of expiry. It runs as a step of the proxy pipeline (`SessionAccessTokenMiddleware`), the transform only attaches the token: YARP turns an exception from a transform into a bare 502
 - **Logout:** delete Redis session + revoke refresh token at Identity (`/connect/revoke`) + clear cookie
 - **Errors:** `UsePlatformWeb()` runs first in the pipeline, right after `UsePlatformRequestLogging()`, so a failure anywhere below it and every bodyless error status (401, 403, 404, 429, 502) answer with `errorCode` + `traceId`
 - **Temporary failures:** a session store that cannot be reached is a 503 + `Retry-After`, an Identity Service that cannot be reached during a refresh a 502 with the session kept
-- **Settings checked at start:** `Bff` (`UserBffOptionsValidator`; the proxy and the OpenIddict client read the checked options), `Platform:Version`, `RateLimiting`, `ForwardedHeaders` — a missing or invalid value stops the start with the key's name
+- **Settings checked at start:** `Bff` (`UserBffOptionsValidator`; the proxy and the OpenIddict client read the checked options), `Platform:Version`, `RateLimiting`, `ForwardedHeaders`, `ConnectionStrings:redis` — a missing or invalid value stops the start with the key's name
+- **Settings:** `appsettings.json` holds only the BFF's behaviour (log levels, the rate limits, `Bff:ClientId`, the session's lifetimes, `Platform:Version`, the console log), and `SettingsTests` keeps it so. The deployment's environment — `ConnectionStrings:redis`, the `Bff` addresses, `Bff:Authority`, `Bff:RedirectUri`, `Bff:ClientSecret`, the Seq sink — comes from the environment file (`UsePlatformEnvironmentFile`, the first call after the builder: `/run/secrets/environment.json`, required in Production); the local stack gives the same keys as environment variables. The tests set them on their host
 - **Logs:** levels only from `Logging:LogLevel`; explicit lines are source-generated (`Auth/BffLog.cs`): a sign-in, a sign-out, a session ended by a rejected refresh token. A line names the session by its own id and never carries the cookie's secret or a token
-- **Seq sink:** `Serilog.Sinks.Seq` in addition to console; `serverUrl` configurable via env var
+- **Seq sink:** `Serilog.Sinks.Seq` beside the console sink of `appsettings.json`, named by the environment (`Serilog:WriteTo:Seq`: `Name`, `Args:serverUrl`); required in Production, elsewhere optional — the tests ship their logs nowhere
 
 ## Naming Conventions
 - Solution: `UserBffService.sln`
 - Project: `TurnBasedGame.UserBffService.Api`
-- Redis key prefix: `user-bff:`
+- Redis key prefix: `user-bff:` (sessions `user-bff:session:…`, the key ring `user-bff:data-protection:keys`)
 - Session cookie: `tbgp.session`
 
 ## Endpoints
