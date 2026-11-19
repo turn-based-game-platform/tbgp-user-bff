@@ -172,6 +172,73 @@ public sealed class BffAccessTests
         await ShouldBeProblem(response, HttpStatusCode.Unauthorized, "General.Unauthorized");
     }
 
+    // ── https by the BFF's public address ────────────────────────────────────────────────────────
+
+    [Test]
+    public async Task OnAnHttpsAddress_TheSessionCookie_ShouldBeSecure()
+    {
+        var (browser, sessionCookie) = await SignInThroughAsync(_bff, "https://localhost");
+        browser.Dispose();
+
+        IsSecure(sessionCookie).Should().BeTrue(sessionCookie);
+    }
+
+    // OpenIddict throws here: an https deployment reached over plain http is a misconfiguration (an edge proxy the BFF
+    // does not trust), so it is the deployment's error — a 500 the operator sees in the logs, not the browser's 4xx.
+    [Test]
+    public async Task OnAnHttpsAddress_ASignInOverPlainHttp_ShouldNotStart()
+    {
+        using var client = _bff.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false,
+            BaseAddress = new Uri("http://localhost")
+        });
+
+        var response = await client.GetAsync("/login");
+
+        await ShouldBeProblem(response, HttpStatusCode.InternalServerError, "General.Internal");
+        response.Headers.Location.Should().BeNull("the browser is not sent on to the identity provider");
+    }
+
+    [Test]
+    public async Task OnALocalHttpAddress_TheSignIn_ShouldRunOverHttp_WithACookieThatIsNotSecure()
+    {
+        TestLog.Arrange("a BFF whose public address is local and plain http, as on the local stack");
+        await using var bff = CreateBff(
+            _redis.GetConnectionString(), _identity.BaseAddress.AbsoluteUri, _components.BaseAddress.AbsoluteUri,
+            ("Bff:RedirectUri", "http://localhost/signin-oidc"));
+
+        TestLog.Act("a player goes through the whole sign-in flow over http");
+        var (browser, sessionCookie) = await SignInThroughAsync(bff, "http://localhost");
+        browser.Dispose();
+
+        TestLog.Assert("signed in; the session cookie is not Secure — a browser would not send it back over http");
+        IsSecure(sessionCookie).Should().BeFalse(sessionCookie);
+    }
+
+    [Test]
+    public async Task BehindATrustedProxy_ASignInForwardedAsHttps_ShouldStart()
+    {
+        TestLog.Arrange("a BFF on an https address behind the edge proxy it trusts, which takes TLS off");
+        await using var bff = CreateBff(
+                _redis.GetConnectionString(), _identity.BaseAddress.AbsoluteUri, _components.BaseAddress.AbsoluteUri,
+                ("ForwardedHeaders:KnownProxies:0", EdgeProxy.Address.ToString()))
+            .WithWebHostBuilder(builder => builder.ConfigureServices(services => services.AddSingleton<IStartupFilter, EdgeProxy>()));
+        using var client = bff.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false,
+            BaseAddress = new Uri("http://localhost")
+        });
+        client.DefaultRequestHeaders.Add("X-Forwarded-Proto", "https");
+
+        TestLog.Act("the proxy forwards a browser's sign-in over http, naming https as the browser's scheme");
+        var response = await client.GetAsync("/login");
+
+        TestLog.Assert("the sign-in starts: the browser is sent on to the identity provider");
+        response.StatusCode.Should().Be(HttpStatusCode.Redirect, await response.Content.ReadAsStringAsync());
+        response.Headers.Location!.AbsoluteUri.Should().StartWith(new Uri(_identity.BaseAddress, "connect/authorize").AbsoluteUri);
+    }
+
     // ── CSRF header ──────────────────────────────────────────────────────────────────────────────
 
     [Test]
@@ -480,21 +547,35 @@ public sealed class BffAccessTests
     /// <summary>The whole sign-in flow, as a browser goes through it; the browser keeps its cookies.</summary>
     private async Task<(HttpClient Browser, string Secret)> SignInAsync()
     {
-        var browser = _bff.CreateClient(new WebApplicationFactoryClientOptions
+        var (browser, sessionCookie) = await SignInThroughAsync(_bff, "https://localhost");
+        return (browser, sessionCookie.Split(';')[0].Split('=')[1]);
+    }
+
+    /// <summary>
+    /// The whole sign-in flow through <paramref name="bff"/>, the browser at <paramref name="baseAddress"/>; the browser
+    /// keeps its cookies. Returns the session cookie as the BFF set it, its attributes included.
+    /// </summary>
+    private static async Task<(HttpClient Browser, string SessionCookie)> SignInThroughAsync(
+        WebApplicationFactory<Program> bff, string baseAddress)
+    {
+        var browser = bff.CreateClient(new WebApplicationFactoryClientOptions
         {
             AllowAutoRedirect = false,
-            BaseAddress = new Uri("https://localhost")
+            BaseAddress = new Uri(baseAddress)
         });
         using var identityPage = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
 
         var login = await browser.GetAsync("/login");
+        login.StatusCode.Should().Be(HttpStatusCode.Redirect, await login.Content.ReadAsStringAsync());
         var authorized = await identityPage.GetAsync(login.Headers.Location);
         var callback = await browser.GetAsync(authorized.Headers.Location);
 
         callback.StatusCode.Should().Be(HttpStatusCode.Redirect, await callback.Content.ReadAsStringAsync());
-        var cookie = callback.Headers.GetValues("Set-Cookie").Single(c => c.StartsWith($"{AuthEndpoints.SessionCookieName}="));
-        return (browser, cookie.Split(';')[0].Split('=')[1]);
+        return (browser, callback.Headers.GetValues("Set-Cookie").Single(c => c.StartsWith($"{AuthEndpoints.SessionCookieName}=")));
     }
+
+    private static bool IsSecure(string setCookie) =>
+        setCookie.Split(';').Skip(1).Any(attribute => attribute.Trim().Equals("secure", StringComparison.OrdinalIgnoreCase));
 
     private static async Task<string> SeedSessionAsync(WebApplicationFactory<Program> bff, TimeSpan? accessTokenExpiresIn = null)
     {
