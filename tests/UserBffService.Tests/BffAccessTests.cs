@@ -81,7 +81,7 @@ public sealed class BffAccessTests
     [TestCase("/api/platform/version")]
     [TestCase("/api/no-such-route")]
     [TestCase("/hubs/notifications")]
-    [TestCase("/media/avatars/a.png")]
+    [TestCase("/avatars/0190a1b2-c3d4-7e5f-8a6b-7c8d9e0f1a2b?size=128")]
     public async Task Anonymous_ShouldBe401_WithAProblemBody(string path)
     {
         using var client = Client(_bff);
@@ -340,6 +340,52 @@ public sealed class BffAccessTests
         await ShouldBeProblem(response, HttpStatusCode.NotFound, "General.NotFound");
     }
 
+    // The object storage is no destination of the proxy: an avatar is read through the Identity Service, which knows
+    // whose it is, and no path reaches a bucket.
+    [Test]
+    public async Task TheObjectStorage_ShouldNotBeReachable_ThroughTheBff()
+    {
+        using var client = Client(_bff, await SeedSessionAsync(_bff));
+
+        var response = await client.GetAsync("/media/identity-service/avatars/a/b/128.webp");
+
+        await ShouldBeProblem(response, HttpStatusCode.NotFound, "General.NotFound");
+        _components.ProxiedAuthorizations.Should().BeEmpty();
+    }
+
+    // ── the avatar, read by an <img> ─────────────────────────────────────────────────────────────
+
+    [Test]
+    public async Task AnAvatar_ShouldBeRead_AsAnImgReadsIt_WithTheSessionsToken()
+    {
+        TestLog.Arrange("a signed-in player whose page shows another player's avatar: an <img> sends no X-CSRF header");
+        using var client = Client(_bff, await SeedSessionAsync(_bff), csrf: false);
+        var player = Guid.CreateVersion7();
+
+        TestLog.Act("the browser reads the avatar at its version");
+        var response = await client.GetAsync($"/avatars/{player}?size=128&v=0a1b2c3d4e5f6a7b");
+
+        TestLog.Assert("the Identity Service's read was reached with the session's token; its image and caching come back");
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        response.Content.Headers.ContentType!.MediaType.Should().Be("image/webp");
+        response.Headers.NonValidated["Cache-Control"].ToString().Should().Be(FakeComponents.AvatarCacheControl);
+        (await response.Content.ReadAsByteArrayAsync()).Should().Equal(FakeComponents.Avatar);
+        _components.ProxiedPaths.Should().Equal($"/players/{player}/avatar?size=128&v=0a1b2c3d4e5f6a7b");
+        _components.ProxiedAuthorizations.Should().Equal($"Bearer {SessionAccessToken}");
+    }
+
+    // The avatar's route skips the CSRF header, so it must not take anything but a read.
+    [Test]
+    public async Task TheAvatarRoute_ShouldOnlyRead()
+    {
+        using var client = Client(_bff, await SeedSessionAsync(_bff), csrf: false);
+
+        var response = await client.PutAsync($"/avatars/{Guid.CreateVersion7()}", new ByteArrayContent([1, 2, 3]));
+
+        response.StatusCode.Should().Be(HttpStatusCode.MethodNotAllowed, await response.Content.ReadAsStringAsync());
+        _components.ProxiedAuthorizations.Should().BeEmpty();
+    }
+
     // ── the proxy carries the session's token ────────────────────────────────────────────────────
 
     [Test]
@@ -444,6 +490,32 @@ public sealed class BffAccessTests
         second.StatusCode.Should().Be(HttpStatusCode.OK);
         await ShouldBeProblem(third, HttpStatusCode.TooManyRequests, "General.TooManyRequests");
         third.Headers.RetryAfter.Should().NotBeNull();
+    }
+
+    [Test]
+    public async Task AvatarReadsOverTheLimit_ShouldBe429_WithoutEatingTheApisReads()
+    {
+        TestLog.Arrange("a BFF that allows two reads a minute, and a signed-in player");
+        await using var bff = CreateBff(
+            _redis.GetConnectionString(), _identity.BaseAddress.AbsoluteUri, _components.BaseAddress.AbsoluteUri,
+            ("RateLimiting:ReadPermitLimit", "2"));
+        var secret = await SeedSessionAsync(bff);
+        using var page = Client(bff, secret, csrf: false);
+        using var api = Client(bff, secret);
+        var avatar = $"/avatars/{Guid.CreateVersion7()}?size=64";
+
+        TestLog.Act("the player's page reads avatars three times, then the same player calls the API");
+        var first = await page.GetAsync(avatar);
+        var second = await page.GetAsync(avatar);
+        var third = await page.GetAsync(avatar);
+        var read = await api.GetAsync("/api/platform/version");
+
+        TestLog.Assert("two avatars pass, the third is refused and told when to come back; the API's reads are untouched");
+        first.StatusCode.Should().Be(HttpStatusCode.OK);
+        second.StatusCode.Should().Be(HttpStatusCode.OK);
+        await ShouldBeProblem(third, HttpStatusCode.TooManyRequests, "General.TooManyRequests");
+        third.Headers.RetryAfter.Should().NotBeNull();
+        read.StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
     // ── logout ───────────────────────────────────────────────────────────────────────────────────
@@ -568,7 +640,6 @@ public sealed class BffAccessTests
             builder.UseSetting("Bff:ChatUrl", ClosedPort);
             builder.UseSetting("Bff:GameUrl", ClosedPort);
             builder.UseSetting("Bff:NotificationUrl", downstreamUrl);
-            builder.UseSetting("Bff:MediaUrl", ClosedPort);
             builder.UseSetting("Bff:RedirectUri", "https://localhost/signin-oidc");
             builder.UseSetting("Platform:Version", PlatformVersion);
             foreach (var (key, value) in settings)

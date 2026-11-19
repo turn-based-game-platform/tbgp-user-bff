@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The main pipeline: a merge to `main` runs the gate again, pushes the image to GHCR (tags: the version and
   `sha-<commit>`) and puts the annotated tag `vX.Y.Z`, naming the image digest, on the merge commit; a version already
   tagged stops the run, so every merge to `main` carries a new version.
+- **An avatar is read at `GET /avatars/{id}?size=&v=`**, as an `<img>` reads it: the proxy takes it to the Identity
+  Service's own read (`GET /players/{id}/avatar`) with the session's token. An `<img>` sends no header of its own, so
+  the route lives outside `/api`: a session is required, `X-CSRF` is not, only a read is routed, and its limit is a
+  budget of its own per player (as large as the API's reads), so a page of avatars does not eat the API's reads.
 
 ### Changed
 
@@ -23,6 +27,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The OpenIddict client's keys are ephemeral** — in memory, new at each start — instead of development certificates created in the machine's certificate store: the client needs keys to start, but with Data Protection they protect nothing.
 - **The logs go to Seq when the environment names it:** in Production `Serilog:WriteTo:Seq:Args:serverUrl` is required, elsewhere optional — the tests no longer ship their logs to a local Seq (they also run in about half the time).
 - **Redis is read from `ConnectionStrings:redis` only** (the name the local stack gives it); `Redis:ConnectionString` is gone.
+
+### Removed
+
+- **`/media` and `Bff:MediaUrl`:** the passthrough to the object storage is gone. It reached every bucket of every
+  service by path and sent the session's token to the storage; an avatar is now read through the Identity Service,
+  which knows whose it is. **Breaking** for a client that built `/media/…` addresses from the profile's object key.
 
 ### Fixed
 

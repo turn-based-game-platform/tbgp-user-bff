@@ -37,7 +37,6 @@ public sealed class RedisSessionStoreTests
             ChatUrl = "http://localhost:5101",
             GameUrl = "http://localhost:5102",
             NotificationUrl = "http://localhost:5103",
-            MediaUrl = "http://localhost:9000",
             Authority = "http://localhost:5100",
             ClientId = "user-bff",
             ClientSecret = "secret",

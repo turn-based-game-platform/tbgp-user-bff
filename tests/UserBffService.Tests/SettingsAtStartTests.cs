@@ -22,7 +22,6 @@ public sealed class SettingsAtStartTests
         ("Bff:ChatUrl", ClosedPort),
         ("Bff:GameUrl", ClosedPort),
         ("Bff:NotificationUrl", ClosedPort),
-        ("Bff:MediaUrl", ClosedPort),
         ("Bff:Authority", "http://identity.localhost"),
         ("Bff:ClientSecret", "a-test-secret"),
         ("Bff:RedirectUri", "https://localhost/signin-oidc")
@@ -42,7 +41,6 @@ public sealed class SettingsAtStartTests
     [TestCase("Bff:ChatUrl", "", "Bff:ChatUrl")]
     [TestCase("Bff:GameUrl", "ftp://game", "Bff:GameUrl")]
     [TestCase("Bff:NotificationUrl", "", "Bff:NotificationUrl")]
-    [TestCase("Bff:MediaUrl", "", "Bff:MediaUrl")]
     [TestCase("Bff:Authority", "", "Bff:Authority")]
     [TestCase("Bff:Authority", "http://identity.example", "Bff:Authority must be an https address")]
     [TestCase("Bff:RedirectUri", "", "Bff:RedirectUri")]

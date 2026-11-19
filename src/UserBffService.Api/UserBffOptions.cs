@@ -13,7 +13,6 @@ public sealed class UserBffOptions
     public required string ChatUrl { get; init; }
     public required string GameUrl { get; init; }
     public required string NotificationUrl { get; init; }
-    public required string MediaUrl { get; init; }
 
     public required string Authority { get; init; }
     public required string ClientId { get; init; }

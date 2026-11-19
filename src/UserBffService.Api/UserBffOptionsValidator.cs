@@ -24,7 +24,6 @@ public sealed class UserBffOptionsValidator : IValidateOptions<UserBffOptions>
             (nameof(UserBffOptions.ChatUrl), options.ChatUrl),
             (nameof(UserBffOptions.GameUrl), options.GameUrl),
             (nameof(UserBffOptions.NotificationUrl), options.NotificationUrl),
-            (nameof(UserBffOptions.MediaUrl), options.MediaUrl),
             (nameof(UserBffOptions.Authority), options.Authority),
             (nameof(UserBffOptions.RedirectUri), options.RedirectUri)
         };

@@ -8,7 +8,7 @@ Backend-for-Frontend for the Turn-Based Game Platform user SPA. A thin YARP reve
 - **Proxy:** YARP 2.3
 - **Auth:** OpenIddict client (Authorization Code + PKCE) against the Identity Service
 - **Sessions:** Redis (sliding expiration, server-side token storage)
-- **Rate limiting:** fixed windows on `/api`, writes and reads each with a limit of their own (`RateLimiting` section)
+- **Rate limiting:** fixed windows on `/api`, writes and reads each with a limit of their own (`RateLimiting` section); avatar reads have a budget of their own, as large as the API's reads
 - **Logging:** Serilog (console + Seq)
 - **Testing:** NUnit 4, FluentAssertions 7, Testcontainers (Redis)
 
@@ -48,14 +48,14 @@ variables. A missing or invalid value stops the start, naming the key.
 | Key | What |
 |---|---|
 | `ConnectionStrings:redis` | Redis — the sessions and the key ring of the sign-in |
-| `Bff:IdentityUrl`, `Bff:ChatUrl`, `Bff:GameUrl`, `Bff:NotificationUrl`, `Bff:MediaUrl` | The services behind the proxy and the object storage, inside the deployment's network |
+| `Bff:IdentityUrl`, `Bff:ChatUrl`, `Bff:GameUrl`, `Bff:NotificationUrl` | The services behind the proxy, inside the deployment's network |
 | `Bff:Authority` | The identity provider's public address: https, or plain http only when it is local |
 | `Bff:RedirectUri` | The BFF's own public address of the sign-in's return (`…/signin-oidc`): https, or plain http only when it is local. Its scheme decides: on https the cookies are `Secure` and the sign-in takes only https requests |
 | `Bff:ClientSecret` | The OpenIddict client's secret at the identity provider |
 | `Serilog:WriteTo:Seq:Name`, `Serilog:WriteTo:Seq:Args:serverUrl` | The Seq sink (`Seq`) and its address — required in Production |
 | `ForwardedHeaders:KnownNetworks`, `ForwardedHeaders:KnownProxies` | The edge proxies whose `X-Forwarded-*` headers are trusted — behind a proxy that takes TLS off, needed for an https `Bff:RedirectUri` (otherwise every sign-in fails) |
 
-## Routes (spec §6.2)
+## Routes
 
 | Route | Proxied To |
 |---|---|
@@ -63,10 +63,16 @@ variables. A missing or invalid value stops the start, naming the key.
 | `/api/conversations/**`, `/api/invites/**` | Chat Service |
 | `/api/sessions/**` | Game Service |
 | `/hubs/notifications/**` | Notification Service (SignalR, negotiation included) |
-| `/media/**` | MinIO (read passthrough) |
+| `GET /avatars/{id}?size=&v=` | Identity Service, `GET /players/{id}/avatar` — an avatar for an `<img>` |
 | `/api/platform/version` | First-party, a session required (`Platform:Version` config) |
 
 Every route needs a session unless it declares otherwise; `/login`, `/signin-oidc`, `/logout` and the process's own `/health`, `/ready`, `/version` are anonymous. Every `/api` request carries `X-CSRF: 1`.
+
+An avatar is read by an `<img>`, which sends the session cookie but no header of its own, so its route lives outside
+`/api`: a session is required, `X-CSRF` is not, it takes only a read, and it has a limit of its own instead of the
+API's. The Identity Service answers with the image and its caching — at the avatar's current version
+`private, max-age=31536000, immutable`, so a browser fetches each avatar once and a shared cache keeps none. Nothing
+reaches the object storage through this BFF.
 
 ## Build & Test
 

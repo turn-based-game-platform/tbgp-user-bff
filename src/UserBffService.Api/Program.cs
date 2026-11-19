@@ -33,6 +33,7 @@ try
     builder.Services.AddPlatformJson();
     builder.Services.AddPlatformWeb();
     builder.Services.AddPlatformRateLimiting(builder.Configuration);
+    builder.Services.AddAvatarReadLimit();
 
     // Strongly-typed BFF configuration (downstream URLs, auth, session).
     builder.Services.AddOptions<UserBffOptions>()

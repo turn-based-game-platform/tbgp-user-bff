@@ -11,7 +11,7 @@ The only entry point for the user SPA. Holds OAuth tokens server-side (Redis), e
 - **Proxy:** YARP 2.3 (routes/clusters in code, Bearer token propagation transform)
 - **Auth:** OpenIddict client 7.7.2 (Authorization Code + PKCE) against the Identity Service
 - **Sessions:** Redis via `IDistributedCache` (sliding expiration, server-side token storage), serialized with the platform JSON policy (`AddPlatformJson`)
-- **Rate limiting:** `AddPlatformRateLimiting` (Platform.Shared.Web) — fixed windows on `/api`, writes and reads each with a limit of their own, the `RateLimiting` section
+- **Rate limiting:** `AddPlatformRateLimiting` (Platform.Shared.Web) — fixed windows on `/api`, writes and reads each with a limit of their own, the `RateLimiting` section; avatar reads — a policy of their own (`Proxy/AvatarReads.cs`), as large as the API's reads
 - **Logging:** Serilog (console + Seq)
 - **Testing:** NUnit 4, FluentAssertions 7, Testcontainers (Redis — the platform's `TestImages`), `Platform.Shared.Testing` (`FakeIdentityServer`, the OIDC authority), `Microsoft.Extensions.Diagnostics.Testing` (`FakeLogger`, for the milestone lines)
 
@@ -29,6 +29,7 @@ The only entry point for the user SPA. Holds OAuth tokens server-side (Redis), e
 - **HTTPS by the public address:** the scheme of `Bff:RedirectUri` decides, never the environment's name — https: the session and correlation cookies are `Secure` and OpenIddict takes the sign-in only over https; a local address over plain http (the local stack) lifts both. `Bff:Authority` and `Bff:RedirectUri` are https, or plain http only when local; anything else stops the start. Behind an edge proxy that takes TLS off, `ForwardedHeaders` must trust it, or every sign-in fails (a 500: a deployment error)
 - **Key ring:** the Data Protection keys (they protect the sign-in's state between `/login` and `/signin-oidc`) live in Redis under `user-bff:data-protection:keys`, application name `user-bff` (`Auth/KeyRing.cs`), unencrypted by choice (`NullXmlEncryptor`) — that Redis holds the sessions' tokens anyway. The OpenIddict client's encryption and signing keys are ephemeral (in memory, new at each start): with Data Protection they protect nothing
 - **Access:** the BFF session is the default authentication scheme and a fallback policy requires it everywhere; an exception declares `.AllowAnonymous()`. Every `/api` request carries `X-CSRF: 1`
+- **Avatars:** an `<img>` reads `GET /avatars/{id}?size=&v=`, which the proxy maps onto the Identity Service's `GET /players/{id}/avatar` with the session's token. It lives outside `/api` because an `<img>` sends no header of its own: a session is required, `X-CSRF` is not, only GET is routed, and its limit is a policy of its own (`AvatarReads`). The caching is the Identity Service's (`private, immutable` at the current version). The object storage is no destination of the proxy
 - **Silent refresh:** check access-token expiry before each downstream call; refresh via `TokenService` when within `Bff:RefreshWindow` of expiry. It runs as a step of the proxy pipeline (`SessionAccessTokenMiddleware`), the transform only attaches the token: YARP turns an exception from a transform into a bare 502
 - **Logout:** delete Redis session + revoke refresh token at Identity (`/connect/revoke`) + clear cookie
 - **Errors:** `UsePlatformWeb()` runs first in the pipeline, right after `UsePlatformRequestLogging()`, so a failure anywhere below it and every bodyless error status (401, 403, 404, 429, 502) answer with `errorCode` + `traceId`
@@ -52,7 +53,8 @@ The only entry point for the user SPA. Holds OAuth tokens server-side (Redis), e
 | `POST` | `/logout` | Delete session + revoke + clear cookie |
 | `GET` | `/api/platform/version` | The platform (bundle) version from `Platform:Version`; a session required |
 | `GET` | `/version`, `/health`, `/ready` | This BFF's own build version + probes |
-| `*` | `/api/players/**`, `/api/conversations/**`, `/api/invites/**`, `/api/sessions/**`, `/hubs/notifications/**`, `/media/**` | YARP proxy |
+| `*` | `/api/players/**`, `/api/conversations/**`, `/api/invites/**`, `/api/sessions/**`, `/hubs/notifications/**` | YARP proxy |
+| `GET` | `/avatars/{id}?size=&v=` | YARP proxy → Identity `GET /players/{id}/avatar` (a session, no `X-CSRF`, its own limit) |
 
 ## Commits & versioning
 - `type(scope): description`, single line, no body, no co-author. Scope = the area in this repo: `auth`, `proxy`, `config`, `logging`, `versioning`, `fixtures`, `docker`, `workflows`, `deps`, `release`.
