@@ -621,6 +621,41 @@ public sealed class BffAccessTests
             && record.StructuredState != null
             && record.StructuredState.Contains(new KeyValuePair<string, string?>("SessionId", sessionId)))];
 
+    // ── a query stays out of the log ─────────────────────────────────────────────────────────────
+
+    // A query is the player's: a search's text, an avatar's version, the hub's connection. The log names a request by
+    // its path; the proxy's own lines ("Proxying to" the address with its query) start at Warning.
+    [Test]
+    public async Task AProxiedRequest_ShouldWriteNoLineCarryingItsQuery()
+    {
+        TestLog.Arrange("a signed-in player");
+        using var client = Client(_bff, await SeedSessionAsync(_bff));
+        var text = $"searched-{Guid.CreateVersion7():N}";
+
+        TestLog.Act("the player searches the players by a text");
+        var response = await client.GetAsync($"/api/players?q={text}");
+
+        TestLog.Assert("the search reached the Identity Service with its text; no line of the log carries it");
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        _components.ProxiedPaths.Should().Equal($"/players?q={text}");
+        var carrying = _bff.Services.GetFakeLogCollector().GetSnapshot()
+            .Where(record => Carries(record, text))
+            .Select(record => $"{record.Category}: {record.Message}");
+        string.Join(Environment.NewLine, carrying).Should().BeEmpty("a query reaches the service, never the log");
+    }
+
+    // What a line ships to Seq: its message, its properties, its exception and the scopes around it.
+    private static bool Carries(FakeLogRecord record, string text) =>
+        new[] { record.Message, record.Exception?.ToString() }
+            .Concat(record.StructuredState?.Select(property => property.Value) ?? [])
+            .Concat(record.Scopes.SelectMany(Rendered))
+            .Any(value => value?.Contains(text, StringComparison.Ordinal) == true);
+
+    private static IEnumerable<string?> Rendered(object? scope) =>
+        scope is IEnumerable<KeyValuePair<string, object?>> properties
+            ? properties.Select(property => property.Value?.ToString())
+            : [scope?.ToString()];
+
     // ── the session store fails ──────────────────────────────────────────────────────────────────
 
     [Test]

@@ -11,9 +11,9 @@ using Microsoft.Extensions.Logging;
 namespace TurnBasedGame.UserBffService.Tests;
 
 /// <summary>
-/// A stand-in for the services behind the proxy, on a real port: the Identity Service's <c>GET /players/me</c> and its
-/// avatar read, and the Notification Service's hub negotiation, each recording the Authorization header the proxy
-/// forwarded and the path it reached.
+/// A stand-in for the services behind the proxy, on a real port: the Identity Service's <c>GET /players/me</c>, its
+/// picker and its avatar read, and the Notification Service's hub negotiation, each recording the Authorization header
+/// the proxy forwarded and the path it reached.
 /// </summary>
 public sealed class FakeComponents : IAsyncDisposable
 {
@@ -68,6 +68,13 @@ public sealed class FakeComponents : IAsyncDisposable
             var authorization = request.Headers.Authorization.ToString();
             ProxiedAuthorizations.Enqueue(authorization);
             return Results.Json(new { authorization });
+        });
+
+        _app.MapGet("/players", (HttpRequest request) =>
+        {
+            ProxiedAuthorizations.Enqueue(request.Headers.Authorization.ToString());
+            ProxiedPaths.Enqueue($"{request.Path}{request.QueryString}");
+            return Results.Json(new { items = Array.Empty<object>() });
         });
 
         _app.MapGet("/players/{id:guid}/avatar", (HttpRequest request, HttpResponse response) =>
