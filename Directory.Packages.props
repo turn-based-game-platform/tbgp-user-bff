@@ -15,6 +15,9 @@
     <!-- YARP -->
     <PackageVersion Include="Yarp.ReverseProxy" Version="2.3.0" />
 
+    <!-- The Data Protection key ring in Redis -->
+    <PackageVersion Include="Microsoft.AspNetCore.DataProtection.StackExchangeRedis" Version="10.0.15" />
+
     <!-- Redis cache client (the session store's tests; the BFF itself gets Redis through Platform.Shared.Caching) -->
     <PackageVersion Include="Microsoft.Extensions.Caching.StackExchangeRedis" Version="10.0.15" />
 

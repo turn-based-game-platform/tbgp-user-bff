@@ -11,6 +11,7 @@
   <ItemGroup>
     <PackageReference Include="Platform.Shared.Web" />
     <PackageReference Include="Platform.Shared.Caching" />
+    <PackageReference Include="Microsoft.AspNetCore.DataProtection.StackExchangeRedis" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
     <PackageReference Include="Yarp.ReverseProxy" />
     <PackageReference Include="OpenIddict.AspNetCore" />
