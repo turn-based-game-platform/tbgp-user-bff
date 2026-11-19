@@ -426,7 +426,8 @@ public sealed class BffAccessTests
 
     // ── helpers ──────────────────────────────────────────────────────────────────────────────────
 
-    // The downstream stand-in plays the Identity Service's player routes and the Notification Service's hub.
+    // The BFF's environment, as its environment file would give it; the downstream stand-in plays the Identity
+    // Service's player routes and the Notification Service's hub.
     private static WebApplicationFactory<Program> CreateBff(
         string redis, string authority, string downstreamUrl, params (string Key, string Value)[] settings)
         => new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
@@ -434,6 +435,7 @@ public sealed class BffAccessTests
             builder.UseEnvironment("Testing");
             builder.UseSetting("ConnectionStrings:redis", redis);
             builder.UseSetting("Bff:Authority", authority);
+            builder.UseSetting("Bff:ClientSecret", "a-test-secret");
             builder.UseSetting("Bff:IdentityUrl", downstreamUrl);
             builder.UseSetting("Bff:ChatUrl", ClosedPort);
             builder.UseSetting("Bff:GameUrl", ClosedPort);
