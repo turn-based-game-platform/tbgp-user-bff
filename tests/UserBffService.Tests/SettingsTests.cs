@@ -4,7 +4,8 @@ namespace TurnBasedGame.UserBffService.Tests;
 
 /// <summary>
 /// The committed settings hold only the BFF's behaviour: the services behind it, the identity provider, its own public
-/// address, its client secret, Redis and Seq are the deployment's environment, which comes from its environment file.
+/// address, its client secret, Redis and Seq are the deployment's environment, which comes from its environment file,
+/// and the platform's version is the release's, which its compose file gives.
 /// </summary>
 [TestFixture]
 public sealed class SettingsTests
@@ -22,7 +23,6 @@ public sealed class SettingsTests
                 "Bff:ClientId",
                 "Bff:SessionSlidingExpiration",
                 "Bff:RefreshWindow",
-                "Platform:Version",
                 "Serilog:WriteTo:Console")
             .Should().BeEmpty();
     }
