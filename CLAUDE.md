@@ -53,7 +53,7 @@ The only entry point for the user SPA. Holds OAuth tokens server-side (Redis), e
 | `GET` | `/signin-oidc` | OAuth callback (store tokens, set cookie) |
 | `POST` | `/logout` | Delete session + revoke + clear cookie |
 | `GET` | `/api/platform/version` | The platform (bundle) version from `Platform:Version`; a session required |
-| `GET` | `/version`, `/health`, `/ready` | This BFF's own build version + probes |
+| `GET` | `/version`, `/health`, `/ready` | This BFF's own build version + probes (the image's `HEALTHCHECK` runs the BFF with `--healthcheck`, which asks its `/ready` — `ReadinessProbe`, the first statement of `Program.cs`) |
 | `*` | `/api/players/**`, `/api/conversations/**`, `/api/invites/**`, `/api/sessions/**`, `/hubs/notifications/**` | YARP proxy |
 | `GET` | `/avatars/{id}?size=&v=` | YARP proxy → Identity `GET /players/{id}/avatar` (a session, no `X-CSRF`, its own limit) |
 
