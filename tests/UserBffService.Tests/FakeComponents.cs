@@ -11,8 +11,9 @@ using Microsoft.Extensions.Logging;
 namespace TurnBasedGame.UserBffService.Tests;
 
 /// <summary>
-/// A stand-in for the services behind the proxy, on a real port: the Identity Service's <c>GET /players/me</c> and the
-/// Notification Service's hub negotiation, each recording the Authorization header the proxy forwarded.
+/// A stand-in for the services behind the proxy, on a real port: the Identity Service's <c>GET /players/me</c>, its
+/// picker and its avatar read, and the Notification Service's hub negotiation, each recording the Authorization header
+/// the proxy forwarded and the path it reached.
 /// </summary>
 public sealed class FakeComponents : IAsyncDisposable
 {
@@ -25,6 +26,15 @@ public sealed class FakeComponents : IAsyncDisposable
 
     /// <summary>The Authorization headers of the proxied requests that reached the routes.</summary>
     public ConcurrentQueue<string> ProxiedAuthorizations { get; } = new();
+
+    /// <summary>The paths, with their query, the proxied requests reached.</summary>
+    public ConcurrentQueue<string> ProxiedPaths { get; } = new();
+
+    /// <summary>The bytes the avatar read answers with.</summary>
+    public static readonly byte[] Avatar = [0x52, 0x49, 0x46, 0x46];
+
+    /// <summary>The caching the avatar read answers with, as the Identity Service does at an avatar's version.</summary>
+    public const string AvatarCacheControl = "private, max-age=31536000, immutable";
 
     public static async Task<FakeComponents> StartAsync()
     {
@@ -43,7 +53,11 @@ public sealed class FakeComponents : IAsyncDisposable
         return server;
     }
 
-    public void Reset() => ProxiedAuthorizations.Clear();
+    public void Reset()
+    {
+        ProxiedAuthorizations.Clear();
+        ProxiedPaths.Clear();
+    }
 
     public async ValueTask DisposeAsync() => await _app.DisposeAsync();
 
@@ -54,6 +68,21 @@ public sealed class FakeComponents : IAsyncDisposable
             var authorization = request.Headers.Authorization.ToString();
             ProxiedAuthorizations.Enqueue(authorization);
             return Results.Json(new { authorization });
+        });
+
+        _app.MapGet("/players", (HttpRequest request) =>
+        {
+            ProxiedAuthorizations.Enqueue(request.Headers.Authorization.ToString());
+            ProxiedPaths.Enqueue($"{request.Path}{request.QueryString}");
+            return Results.Json(new { items = Array.Empty<object>() });
+        });
+
+        _app.MapGet("/players/{id:guid}/avatar", (HttpRequest request, HttpResponse response) =>
+        {
+            ProxiedAuthorizations.Enqueue(request.Headers.Authorization.ToString());
+            ProxiedPaths.Enqueue($"{request.Path}{request.QueryString}");
+            response.Headers.CacheControl = AvatarCacheControl;
+            return Results.Bytes(Avatar, "image/webp");
         });
 
         _app.MapPost("/hubs/notifications/negotiate", (HttpRequest request) =>

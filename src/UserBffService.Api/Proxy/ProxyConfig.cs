@@ -4,11 +4,10 @@ using Yarp.ReverseProxy.Transforms;
 namespace TurnBasedGame.UserBffService.Api.Proxy;
 
 /// <summary>
-/// Builds YARP route/cluster configuration for the User BFF (spec §6.2). Routes
-/// proxy to the Identity/Chat/Game services and the Notification SignalR hub; the
-/// /media route proxies to MinIO with the /media prefix stripped (spec §6.2). The
-/// Bearer access token is attached downstream by the
-/// <see cref="TokenPropagationTransform"/>.
+/// Builds YARP route/cluster configuration for the User BFF. Routes proxy to the
+/// Identity/Chat/Game services and the Notification SignalR hub; nothing reaches the
+/// object storage — an avatar is read through the Identity Service at <c>/avatars/{id}</c>.
+/// The Bearer access token is attached downstream by the <see cref="TokenPropagationTransform"/>.
 /// </summary>
 public static class ProxyConfig
 {
@@ -22,8 +21,15 @@ public static class ProxyConfig
             Route("game", "/api/sessions/{**catch-all}", "game", stripPrefix: "/api"),
             // The whole hub path: a SignalR client negotiates (/hubs/notifications/negotiate) before it connects.
             Route("notification", "/hubs/notifications/{**catch-all}", "notification"),
-            // Media passthrough: strip the /media prefix (spec §6.2).
-            Route("media", "/media/{**catch-all}", "media", stripPrefix: "/media")
+            // An <img> sends the session cookie but no header of its own: the avatar's read lives outside /api (no
+            // X-CSRF, a limit of its own instead of the API's), still needs a session, and only reads.
+            new RouteConfig
+            {
+                RouteId = "avatars",
+                ClusterId = "identity",
+                Match = new RouteMatch { Path = "/avatars/{id:guid}", Methods = [HttpMethods.Get] },
+                RateLimiterPolicy = AvatarReads.PolicyName
+            }.WithTransformPathRouteValues(new PathString("/players/{id}/avatar"))
         };
 
         var clusters = new List<ClusterConfig>
@@ -31,8 +37,7 @@ public static class ProxyConfig
             Cluster("identity", options.IdentityUrl),
             Cluster("chat", options.ChatUrl),
             Cluster("game", options.GameUrl),
-            Cluster("notification", options.NotificationUrl),
-            Cluster("media", options.MediaUrl)
+            Cluster("notification", options.NotificationUrl)
         };
 
         return (routes, clusters);
