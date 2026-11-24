@@ -21,7 +21,7 @@ Backend-for-Frontend for the Turn-Based Game Platform user SPA. A thin YARP reve
 
 ## Architecture
 
-A BFF is a thin proxy — **single project**, no Domain/Application/Infrastructure layers (blueprint §21). It stitches no domain data together: the SPA composes its screens from the ordinary routes.
+A BFF is a thin proxy — **single project**, no Domain/Application/Infrastructure layers. It stitches no domain data together: the SPA composes its screens from the ordinary routes.
 
 | Folder | Responsibility |
 |---|---|
@@ -29,7 +29,7 @@ A BFF is a thin proxy — **single project**, no Domain/Application/Infrastructu
 | `Proxy/` | YARP routes/clusters, the step obtaining the session's token, Bearer token propagation transform |
 | `Versioning/` | `/api/platform/version` (the platform release version for the SPA) |
 
-## Auth Flow (blueprint §12.1-12.2)
+## Auth Flow
 
 1. Browser → `/login` → OpenIddict challenge → Identity Service `/connect/authorize` (PKCE)
 2. Identity issues code → BFF exchanges at `/connect/token` → access + refresh token
