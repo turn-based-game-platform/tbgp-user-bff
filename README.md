@@ -77,6 +77,9 @@ start, naming the key.
 
 Every route needs a session unless it declares otherwise; `/login`, `/signin-oidc`, `/logout` and the process's own `/health`, `/ready`, `/version` are anonymous. Every `/api` request carries `X-CSRF: 1`.
 
+A request's body is at most 64 KB, past it a 413; an avatar's upload (`PUT /api/players/me/avatar`) takes 528 KB —
+what the Identity Service takes there, the largest picture and its form.
+
 An avatar is read by an `<img>`, which sends the session cookie but no header of its own, so its route lives outside
 `/api`: a session is required, `X-CSRF` is not, it takes only a read, and it has a limit of its own instead of the
 API's. The Identity Service answers with the image and its caching — at the avatar's current version
