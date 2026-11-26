@@ -3,11 +3,13 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Testing;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using Microsoft.IdentityModel.Tokens;
 using OpenIddict.Client;
 using Platform.Shared.Caching;
@@ -463,6 +465,26 @@ public sealed class BffAccessTests
         var stored = await GetSessionAsync(_bff, secret);
         stored!.AccessToken.Should().Be(FakeIdentityServer.RefreshedAccessToken);
         stored.RefreshToken.Should().Be(FakeIdentityServer.RotatedRefreshToken);
+    }
+
+    [Test]
+    public async Task TheTokensExpiry_ShouldBeJudgedByTheBffsClock()
+    {
+        TestLog.Arrange("a BFF whose clock reads two hours ago, and a session whose access token expires in ten seconds of real time");
+        var clock = new FakeTimeProvider(TimeProvider.System.GetUtcNow().AddHours(-2));
+        await using var bff = CreateBff(
+                TestEnvironment.Redis.GetConnectionString(), _identity.BaseAddress.AbsoluteUri, _components.BaseAddress.AbsoluteUri)
+            .WithWebHostBuilder(builder => builder.ConfigureTestServices(services => services.AddSingleton<TimeProvider>(clock)));
+        var secret = await SeedSessionAsync(bff, accessTokenExpiresIn: TimeSpan.FromSeconds(10));
+        using var client = Client(bff, secret);
+
+        TestLog.Act("the player calls a proxied API route");
+        var response = await client.GetAsync("/api/players/me");
+
+        TestLog.Assert("by the BFF's clock the token has two hours left: no refresh, the service gets the session's own token");
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        _identity.RefreshRequests.Should().BeEmpty();
+        _components.ProxiedAuthorizations.Should().Equal($"Bearer {SessionAccessToken}");
     }
 
     [Test]
