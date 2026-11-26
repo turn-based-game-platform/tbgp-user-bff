@@ -2,8 +2,6 @@ using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.Caching.StackExchangeRedis;
 using Microsoft.Extensions.Options;
 using Platform.Shared.Kernel.Serialization;
-using Platform.Shared.Testing;
-using Testcontainers.Redis;
 using TurnBasedGame.UserBffService.Api;
 using TurnBasedGame.UserBffService.Api.Auth;
 
@@ -17,18 +15,14 @@ namespace TurnBasedGame.UserBffService.Tests;
 [TestFixture]
 public sealed class RedisSessionStoreTests
 {
-    private RedisContainer _redis = null!;
     private RedisSessionStore _store = null!;
 
     [OneTimeSetUp]
-    public async Task OneTimeSetUp()
+    public void OneTimeSetUp()
     {
-        _redis = new RedisBuilder(TestImages.Redis).Build();
-        await _redis.StartAsync();
-
         var cache = new RedisCache(new RedisCacheOptions
         {
-            Configuration = _redis.GetConnectionString()
+            Configuration = TestEnvironment.Redis.GetConnectionString()
         });
 
         var options = Options.Create(new UserBffOptions
@@ -44,12 +38,6 @@ public sealed class RedisSessionStoreTests
         });
 
         _store = new RedisSessionStore(cache, options, PlatformJson.CreateDefault());
-    }
-
-    [OneTimeTearDown]
-    public async Task OneTimeTearDown()
-    {
-        await _redis.DisposeAsync();
     }
 
     [Test]

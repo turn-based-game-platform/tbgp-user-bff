@@ -15,7 +15,6 @@ using Platform.Shared.Kernel.Serialization;
 using Platform.Shared.Testing;
 using Platform.Shared.Web;
 using StackExchange.Redis;
-using Testcontainers.Redis;
 using TurnBasedGame.UserBffService.Api.Auth;
 
 namespace TurnBasedGame.UserBffService.Tests;
@@ -35,7 +34,6 @@ public sealed class BffAccessTests
     private const string SessionAccessToken = "access-of-the-session";
     private const string SessionRefreshToken = "refresh-of-the-session";
 
-    private RedisContainer _redis = null!;
     private FakeIdentityServer _identity = null!;
     private FakeComponents _components = null!;
     private WebApplicationFactory<Program> _bff = null!;
@@ -45,15 +43,14 @@ public sealed class BffAccessTests
     [OneTimeSetUp]
     public async Task OneTimeSetUp()
     {
-        _redis = new RedisBuilder(TestImages.Redis).Build();
-        await _redis.StartAsync();
         _identity = await FakeIdentityServer.StartAsync();
         _components = await FakeComponents.StartAsync();
 
         var identityUrl = _identity.BaseAddress.AbsoluteUri;
         var componentsUrl = _components.BaseAddress.AbsoluteUri;
-        _bff = CreateBff(_redis.GetConnectionString(), identityUrl, componentsUrl);
-        _bffWithIdentityDown = CreateBff(_redis.GetConnectionString(), ClosedPort, ClosedPort);
+        var redis = TestEnvironment.Redis.GetConnectionString();
+        _bff = CreateBff(redis, identityUrl, componentsUrl);
+        _bffWithIdentityDown = CreateBff(redis, ClosedPort, ClosedPort);
         _bffWithRedisDown = CreateBff("127.0.0.1:9,connectTimeout=500", identityUrl, componentsUrl);
     }
 
@@ -65,7 +62,6 @@ public sealed class BffAccessTests
         await _bff.DisposeAsync();
         await _components.DisposeAsync();
         await _identity.DisposeAsync();
-        await _redis.DisposeAsync();
     }
 
     [SetUp]
@@ -209,7 +205,7 @@ public sealed class BffAccessTests
     {
         TestLog.Arrange("a BFF whose public address is local and plain http, as on the local stack");
         await using var bff = CreateBff(
-            _redis.GetConnectionString(), _identity.BaseAddress.AbsoluteUri, _components.BaseAddress.AbsoluteUri,
+            TestEnvironment.Redis.GetConnectionString(), _identity.BaseAddress.AbsoluteUri, _components.BaseAddress.AbsoluteUri,
             ("Bff:RedirectUri", "http://localhost/signin-oidc"));
 
         TestLog.Act("a player goes through the whole sign-in flow over http");
@@ -227,7 +223,7 @@ public sealed class BffAccessTests
     public async Task TheSignInsCorrelationCookie_ShouldBeLax_SoABrowserKeepsIt(string redirectUri, string baseAddress)
     {
         await using var bff = CreateBff(
-            _redis.GetConnectionString(), _identity.BaseAddress.AbsoluteUri, _components.BaseAddress.AbsoluteUri,
+            TestEnvironment.Redis.GetConnectionString(), _identity.BaseAddress.AbsoluteUri, _components.BaseAddress.AbsoluteUri,
             ("Bff:RedirectUri", redirectUri));
         using var client = bff.CreateClient(new WebApplicationFactoryClientOptions
         {
@@ -247,7 +243,7 @@ public sealed class BffAccessTests
     {
         TestLog.Arrange("a BFF on an https address behind the edge proxy it trusts, which takes TLS off");
         await using var bff = CreateBff(
-                _redis.GetConnectionString(), _identity.BaseAddress.AbsoluteUri, _components.BaseAddress.AbsoluteUri,
+                TestEnvironment.Redis.GetConnectionString(), _identity.BaseAddress.AbsoluteUri, _components.BaseAddress.AbsoluteUri,
                 ("ForwardedHeaders:KnownProxies:0", EdgeProxy.Address.ToString()))
             .WithWebHostBuilder(builder => builder.ConfigureServices(services => services.AddSingleton<IStartupFilter, EdgeProxy>()));
         using var client = bff.CreateClient(new WebApplicationFactoryClientOptions
@@ -296,7 +292,7 @@ public sealed class BffAccessTests
     {
         TestLog.Arrange("a second instance of the BFF on the same Redis, its OpenIddict client with keys of its own");
         await using var second = CreateBff(
-            _redis.GetConnectionString(), _identity.BaseAddress.AbsoluteUri, _components.BaseAddress.AbsoluteUri);
+            TestEnvironment.Redis.GetConnectionString(), _identity.BaseAddress.AbsoluteUri, _components.BaseAddress.AbsoluteUri);
         using var onFirst = _bff.CreateClient(new WebApplicationFactoryClientOptions
         {
             AllowAutoRedirect = false,
@@ -498,7 +494,7 @@ public sealed class BffAccessTests
     {
         TestLog.Arrange("a BFF that allows two reads a minute, and a signed-in player");
         await using var bff = CreateBff(
-            _redis.GetConnectionString(), _identity.BaseAddress.AbsoluteUri, _components.BaseAddress.AbsoluteUri,
+            TestEnvironment.Redis.GetConnectionString(), _identity.BaseAddress.AbsoluteUri, _components.BaseAddress.AbsoluteUri,
             ("RateLimiting:ReadPermitLimit", "2"));
         using var client = Client(bff, await SeedSessionAsync(bff));
 
@@ -519,7 +515,7 @@ public sealed class BffAccessTests
     {
         TestLog.Arrange("a BFF that allows two reads a minute, and a signed-in player");
         await using var bff = CreateBff(
-            _redis.GetConnectionString(), _identity.BaseAddress.AbsoluteUri, _components.BaseAddress.AbsoluteUri,
+            TestEnvironment.Redis.GetConnectionString(), _identity.BaseAddress.AbsoluteUri, _components.BaseAddress.AbsoluteUri,
             ("RateLimiting:ReadPermitLimit", "2"));
         var secret = await SeedSessionAsync(bff);
         using var page = Client(bff, secret, csrf: false);
