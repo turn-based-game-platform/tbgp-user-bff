@@ -89,13 +89,14 @@ public sealed class BffAccessTests
     {
         var open = RouteAccess.Of(_bff.Services).Where(route => route.Anonymous).Select(route => route.Route);
 
-        open.Should().BeEquivalentTo("GET /login", "GET /signin-oidc", "POST /logout", "GET /health", "GET /ready", "GET /version");
+        open.Should().BeEquivalentTo(
+            "GET /login", "GET /signin-oidc", "POST /logout", "GET /signout-callback-oidc", "GET /health", "GET /ready", "GET /version");
     }
 
     // ── the names a deployment already holds ─────────────────────────────────────────────────────
 
-    // A deployment's Redis holds the sessions and the key ring under these names, and its players' browsers the cookie:
-    // they stay, so no player is signed out by a release.
+    // The cookie and the key ring keep the names a deployment holds — its players' browsers the one, its Redis the other.
+    // The sessions' keys are the package's (…:sessions:…).
     [Test]
     public async Task TheSessionsTheKeyRingAndTheCookie_ShouldKeepTheNamesADeploymentHolds()
     {
@@ -114,7 +115,7 @@ public sealed class BffAccessTests
         response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
         UserBffApplication.Definition.SessionCookieName.Should().Be("tbgp.session");
         var redis = _bff.Services.GetRequiredService<IConnectionMultiplexer>().GetDatabase();
-        (await redis.KeyExistsAsync($"user-bff:session:{SessionSecret.StoreKeyOf(secret)}")).Should().BeTrue();
+        (await redis.KeyExistsAsync($"user-bff:sessions:{SessionSecret.StoreKeyOf(secret)}")).Should().BeTrue();
         (await redis.ListRangeAsync("user-bff:data-protection:keys")).Should().NotBeEmpty();
     }
 
@@ -319,6 +320,8 @@ public sealed class BffAccessTests
             builder.UseSetting("Bff:GameUrl", ClosedPort);
             builder.UseSetting("Bff:NotificationUrl", _components.BaseAddress.AbsoluteUri);
             builder.UseSetting("Bff:RedirectUri", "https://localhost/signin-oidc");
+            builder.UseSetting("Bff:PostLogoutRedirectUri", "https://localhost/signout-callback-oidc");
+            builder.UseSetting("RabbitMQ:Host", TestBroker.UnreachableHost);
             builder.UseSetting("Platform:Version", PlatformVersion);
             foreach (var (key, value) in settings)
             {
