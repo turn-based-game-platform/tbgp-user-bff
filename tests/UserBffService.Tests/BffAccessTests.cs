@@ -68,7 +68,7 @@ public sealed class BffAccessTests
 
         var response = await client.GetAsync(path);
 
-        await ShouldBeProblem(response, HttpStatusCode.Unauthorized, "General.Unauthorized");
+        await response.ShouldBeProblemAsync(HttpStatusCode.Unauthorized, "General.Unauthorized");
         _components.ProxiedAuthorizations.Should().BeEmpty();
     }
 
@@ -139,7 +139,7 @@ public sealed class BffAccessTests
 
         var response = await client.GetAsync("/api/dashboard");
 
-        await ShouldBeProblem(response, HttpStatusCode.NotFound, "General.NotFound");
+        await response.ShouldBeProblemAsync(HttpStatusCode.NotFound, "General.NotFound");
     }
 
     // The object storage is no destination of the proxy: an avatar is read through the Identity Service, which knows
@@ -151,7 +151,7 @@ public sealed class BffAccessTests
 
         var response = await client.GetAsync("/media/identity-service/avatars/a/b/128.webp");
 
-        await ShouldBeProblem(response, HttpStatusCode.NotFound, "General.NotFound");
+        await response.ShouldBeProblemAsync(HttpStatusCode.NotFound, "General.NotFound");
         _components.ProxiedAuthorizations.Should().BeEmpty();
     }
 
@@ -221,7 +221,7 @@ public sealed class BffAccessTests
         TestLog.Assert("two pass, the third is refused and told when to come back");
         first.StatusCode.Should().Be(HttpStatusCode.OK);
         second.StatusCode.Should().Be(HttpStatusCode.OK);
-        await ShouldBeProblem(third, HttpStatusCode.TooManyRequests, "General.TooManyRequests");
+        await third.ShouldBeProblemAsync(HttpStatusCode.TooManyRequests, "General.TooManyRequests");
         third.Headers.RetryAfter.Should().NotBeNull();
     }
 
@@ -244,7 +244,7 @@ public sealed class BffAccessTests
         TestLog.Assert("two avatars pass, the third is refused and told when to come back; the API's reads are untouched");
         first.StatusCode.Should().Be(HttpStatusCode.OK);
         second.StatusCode.Should().Be(HttpStatusCode.OK);
-        await ShouldBeProblem(third, HttpStatusCode.TooManyRequests, "General.TooManyRequests");
+        await third.ShouldBeProblemAsync(HttpStatusCode.TooManyRequests, "General.TooManyRequests");
         third.Headers.RetryAfter.Should().NotBeNull();
         read.StatusCode.Should().Be(HttpStatusCode.OK);
     }
@@ -354,14 +354,5 @@ public sealed class BffAccessTests
             UserId = Guid.CreateVersion7().ToString()
         });
         return secret;
-    }
-
-    private static async Task ShouldBeProblem(HttpResponseMessage response, HttpStatusCode status, string errorCode)
-    {
-        var body = await response.Content.ReadAsStringAsync();
-        response.StatusCode.Should().Be(status, body);
-        var problem = JsonDocument.Parse(body).RootElement;
-        problem.GetProperty("errorCode").GetString().Should().Be(errorCode, body);
-        problem.GetProperty("traceId").GetString().Should().NotBeNullOrEmpty(body);
     }
 }

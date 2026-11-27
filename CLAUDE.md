@@ -14,7 +14,7 @@ The only entry point for the user SPA. Holds OAuth tokens server-side (Redis), e
 - **Proxy:** YARP — this BFF's routes and clusters in code (`Proxy/ProxyConfig.cs`)
 - **Rate limiting:** `AddPlatformRateLimiting` (Platform.Shared.Web) — fixed windows on `/api`, writes and reads each with a limit of their own, the `RateLimiting` section; avatar reads — a policy of their own (`Proxy/AvatarReads.cs`), as large as the API's reads
 - **Logging:** Serilog (console + Seq)
-- **Testing:** NUnit 4, FluentAssertions 7, Testcontainers (Redis — the platform's `TestImages`), `Platform.Shared.Testing` (`FakeIdentityServer`, the OIDC authority; `RouteAccess`, `ShouldBeNone`), `Microsoft.Extensions.Diagnostics.Testing` (`FakeLogger`, for the lines a query must stay out of)
+- **Testing:** NUnit 4, FluentAssertions 7, Testcontainers (Redis — the platform's `TestImages`), `Platform.Shared.Testing` (`FakeIdentityServer`, the OIDC authority; `RouteAccess`, `ShouldBeNone`, `ShouldBeProblemAsync` — an error answer's status, code and trace id), `Microsoft.Extensions.Diagnostics.Testing` (`FakeLogger`, for the lines a query must stay out of)
 
 ## Forbidden Patterns
 - **Tokens on the frontend** — the browser only ever holds a random secret in a cookie; access/refresh tokens live in Redis only
