@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/mark-dark.svg">
+    <img alt="" src=".github/assets/mark-light.svg" width="96" height="96">
+  </picture>
+</p>
+
 # User BFF
 
 Backend-for-Frontend for the Turn-Based Game Platform user SPA. A thin YARP reverse proxy that holds OAuth tokens server-side (Redis) and exposes only an HttpOnly session cookie to the browser.
@@ -14,7 +21,7 @@ Backend-for-Frontend for the Turn-Based Game Platform user SPA. A thin YARP reve
 
 ## Architecture
 
-A BFF is a thin proxy — **single project**, no Domain/Application/Infrastructure layers (blueprint §21). It stitches no domain data together: the SPA composes its screens from the ordinary routes.
+A BFF is a thin proxy — **single project**, no Domain/Application/Infrastructure layers. It stitches no domain data together: the SPA composes its screens from the ordinary routes.
 
 | Folder | Responsibility |
 |---|---|
@@ -22,7 +29,7 @@ A BFF is a thin proxy — **single project**, no Domain/Application/Infrastructu
 | `Proxy/` | YARP routes/clusters, the step obtaining the session's token, Bearer token propagation transform |
 | `Versioning/` | `/api/platform/version` (the platform release version for the SPA) |
 
-## Auth Flow (blueprint §12.1-12.2)
+## Auth Flow
 
 1. Browser → `/login` → OpenIddict challenge → Identity Service `/connect/authorize` (PKCE)
 2. Identity issues code → BFF exchanges at `/connect/token` → access + refresh token
@@ -69,6 +76,9 @@ start, naming the key.
 | `/api/platform/version` | First-party, a session required (`Platform:Version`, which the platform's release gives) |
 
 Every route needs a session unless it declares otherwise; `/login`, `/signin-oidc`, `/logout` and the process's own `/health`, `/ready`, `/version` are anonymous. Every `/api` request carries `X-CSRF: 1`.
+
+A request's body is at most 64 KB, past it a 413; an avatar's upload (`PUT /api/players/me/avatar`) takes 528 KB —
+what the Identity Service takes there, the largest picture and its form.
 
 An avatar is read by an `<img>`, which sends the session cookie but no header of its own, so its route lives outside
 `/api`: a session is required, `X-CSRF` is not, it takes only a read, and it has a limit of its own instead of the

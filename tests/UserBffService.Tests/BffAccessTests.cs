@@ -3,11 +3,13 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Testing;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using Microsoft.IdentityModel.Tokens;
 using OpenIddict.Client;
 using Platform.Shared.Caching;
@@ -15,7 +17,6 @@ using Platform.Shared.Kernel.Serialization;
 using Platform.Shared.Testing;
 using Platform.Shared.Web;
 using StackExchange.Redis;
-using Testcontainers.Redis;
 using TurnBasedGame.UserBffService.Api.Auth;
 
 namespace TurnBasedGame.UserBffService.Tests;
@@ -35,7 +36,9 @@ public sealed class BffAccessTests
     private const string SessionAccessToken = "access-of-the-session";
     private const string SessionRefreshToken = "refresh-of-the-session";
 
-    private RedisContainer _redis = null!;
+    // The edge proxy every request comes from when the BFF sits behind it, as behind nginx.
+    private static readonly IPAddress EdgeProxyAddress = IPAddress.Parse("10.0.0.5");
+
     private FakeIdentityServer _identity = null!;
     private FakeComponents _components = null!;
     private WebApplicationFactory<Program> _bff = null!;
@@ -45,15 +48,14 @@ public sealed class BffAccessTests
     [OneTimeSetUp]
     public async Task OneTimeSetUp()
     {
-        _redis = new RedisBuilder(TestImages.Redis).Build();
-        await _redis.StartAsync();
         _identity = await FakeIdentityServer.StartAsync();
         _components = await FakeComponents.StartAsync();
 
         var identityUrl = _identity.BaseAddress.AbsoluteUri;
         var componentsUrl = _components.BaseAddress.AbsoluteUri;
-        _bff = CreateBff(_redis.GetConnectionString(), identityUrl, componentsUrl);
-        _bffWithIdentityDown = CreateBff(_redis.GetConnectionString(), ClosedPort, ClosedPort);
+        var redis = TestEnvironment.Redis.GetConnectionString();
+        _bff = CreateBff(redis, identityUrl, componentsUrl);
+        _bffWithIdentityDown = CreateBff(redis, ClosedPort, ClosedPort);
         _bffWithRedisDown = CreateBff("127.0.0.1:9,connectTimeout=500", identityUrl, componentsUrl);
     }
 
@@ -65,7 +67,6 @@ public sealed class BffAccessTests
         await _bff.DisposeAsync();
         await _components.DisposeAsync();
         await _identity.DisposeAsync();
-        await _redis.DisposeAsync();
     }
 
     [SetUp]
@@ -102,6 +103,14 @@ public sealed class BffAccessTests
         var response = await client.GetAsync(path);
 
         response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+    }
+
+    [Test]
+    public void TheRoutesAnyoneMayCall_ShouldBeTheSignInFlowAndTheProbes()
+    {
+        var open = RouteAccess.Of(_bff.Services).Where(route => route.Anonymous).Select(route => route.Route);
+
+        open.Should().BeEquivalentTo("GET /login", "GET /signin-oidc", "POST /logout", "GET /health", "GET /ready", "GET /version");
     }
 
     [Test]
@@ -209,7 +218,7 @@ public sealed class BffAccessTests
     {
         TestLog.Arrange("a BFF whose public address is local and plain http, as on the local stack");
         await using var bff = CreateBff(
-            _redis.GetConnectionString(), _identity.BaseAddress.AbsoluteUri, _components.BaseAddress.AbsoluteUri,
+            TestEnvironment.Redis.GetConnectionString(), _identity.BaseAddress.AbsoluteUri, _components.BaseAddress.AbsoluteUri,
             ("Bff:RedirectUri", "http://localhost/signin-oidc"));
 
         TestLog.Act("a player goes through the whole sign-in flow over http");
@@ -227,7 +236,7 @@ public sealed class BffAccessTests
     public async Task TheSignInsCorrelationCookie_ShouldBeLax_SoABrowserKeepsIt(string redirectUri, string baseAddress)
     {
         await using var bff = CreateBff(
-            _redis.GetConnectionString(), _identity.BaseAddress.AbsoluteUri, _components.BaseAddress.AbsoluteUri,
+            TestEnvironment.Redis.GetConnectionString(), _identity.BaseAddress.AbsoluteUri, _components.BaseAddress.AbsoluteUri,
             ("Bff:RedirectUri", redirectUri));
         using var client = bff.CreateClient(new WebApplicationFactoryClientOptions
         {
@@ -238,7 +247,7 @@ public sealed class BffAccessTests
         var login = await client.GetAsync("/login");
 
         login.StatusCode.Should().Be(HttpStatusCode.Redirect, await login.Content.ReadAsStringAsync());
-        login.Headers.GetValues("Set-Cookie").Single(cookie => cookie.StartsWith("OpenIddict.Client.State"))
+        login.Headers.GetValues("Set-Cookie").Single(cookie => cookie.StartsWith("OpenIddict.Client.State", StringComparison.Ordinal))
             .Should().ContainEquivalentOf("samesite=lax");
     }
 
@@ -247,9 +256,9 @@ public sealed class BffAccessTests
     {
         TestLog.Arrange("a BFF on an https address behind the edge proxy it trusts, which takes TLS off");
         await using var bff = CreateBff(
-                _redis.GetConnectionString(), _identity.BaseAddress.AbsoluteUri, _components.BaseAddress.AbsoluteUri,
-                ("ForwardedHeaders:KnownProxies:0", EdgeProxy.Address.ToString()))
-            .WithWebHostBuilder(builder => builder.ConfigureServices(services => services.AddSingleton<IStartupFilter, EdgeProxy>()));
+                TestEnvironment.Redis.GetConnectionString(), _identity.BaseAddress.AbsoluteUri, _components.BaseAddress.AbsoluteUri,
+                ("ForwardedHeaders:KnownProxies:0", EdgeProxyAddress.ToString()))
+            .WithWebHostBuilder(builder => builder.ConfigureServices(services => services.AddPlatformTestRemoteAddress(EdgeProxyAddress)));
         using var client = bff.CreateClient(new WebApplicationFactoryClientOptions
         {
             AllowAutoRedirect = false,
@@ -279,7 +288,7 @@ public sealed class BffAccessTests
         TestLog.Assert("its keys are in Redis, under the BFF's own key, one XML element each");
         var keys = await _bff.Services.GetRequiredService<IConnectionMultiplexer>().GetDatabase().ListRangeAsync(KeyRing.RedisKey);
         keys.Should().NotBeEmpty();
-        keys.Should().OnlyContain(key => key.ToString().StartsWith("<key "));
+        keys.Should().OnlyContain(key => key.ToString().StartsWith("<key ", StringComparison.Ordinal));
     }
 
     [Test]
@@ -296,7 +305,7 @@ public sealed class BffAccessTests
     {
         TestLog.Arrange("a second instance of the BFF on the same Redis, its OpenIddict client with keys of its own");
         await using var second = CreateBff(
-            _redis.GetConnectionString(), _identity.BaseAddress.AbsoluteUri, _components.BaseAddress.AbsoluteUri);
+            TestEnvironment.Redis.GetConnectionString(), _identity.BaseAddress.AbsoluteUri, _components.BaseAddress.AbsoluteUri);
         using var onFirst = _bff.CreateClient(new WebApplicationFactoryClientOptions
         {
             AllowAutoRedirect = false,
@@ -319,7 +328,7 @@ public sealed class BffAccessTests
 
         TestLog.Assert("the second instance completes it: the state reads, a session opens, its cookie is set");
         response.StatusCode.Should().Be(HttpStatusCode.Redirect, await response.Content.ReadAsStringAsync());
-        response.Headers.GetValues("Set-Cookie").Should().Contain(cookie => cookie.StartsWith($"{AuthEndpoints.SessionCookieName}="));
+        response.Headers.GetValues("Set-Cookie").Should().Contain(cookie => cookie.StartsWith($"{AuthEndpoints.SessionCookieName}=", StringComparison.Ordinal));
     }
 
     // ── CSRF header ──────────────────────────────────────────────────────────────────────────────
@@ -459,6 +468,26 @@ public sealed class BffAccessTests
     }
 
     [Test]
+    public async Task TheTokensExpiry_ShouldBeJudgedByTheBffsClock()
+    {
+        TestLog.Arrange("a BFF whose clock reads two hours ago, and a session whose access token expires in ten seconds of real time");
+        var clock = new FakeTimeProvider(TimeProvider.System.GetUtcNow().AddHours(-2));
+        await using var bff = CreateBff(
+                TestEnvironment.Redis.GetConnectionString(), _identity.BaseAddress.AbsoluteUri, _components.BaseAddress.AbsoluteUri)
+            .WithWebHostBuilder(builder => builder.ConfigureTestServices(services => services.AddSingleton<TimeProvider>(clock)));
+        var secret = await SeedSessionAsync(bff, accessTokenExpiresIn: TimeSpan.FromSeconds(10));
+        using var client = Client(bff, secret);
+
+        TestLog.Act("the player calls a proxied API route");
+        var response = await client.GetAsync("/api/players/me");
+
+        TestLog.Assert("by the BFF's clock the token has two hours left: no refresh, the service gets the session's own token");
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        _identity.RefreshRequests.Should().BeEmpty();
+        _components.ProxiedAuthorizations.Should().Equal($"Bearer {SessionAccessToken}");
+    }
+
+    [Test]
     public async Task ProxiedCall_WhenTheRefreshTokenIsRejected_ShouldBe401_AndEndTheSession()
     {
         TestLog.Arrange("a signed-in player near expiry whose refresh token the Identity Service rejects");
@@ -472,7 +501,7 @@ public sealed class BffAccessTests
         TestLog.Assert("401 in the BFF, the session deleted and the cookie cleared; nothing proxied");
         await ShouldBeProblem(response, HttpStatusCode.Unauthorized, "General.Unauthorized");
         (await GetSessionAsync(_bff, secret)).Should().BeNull();
-        response.Headers.GetValues("Set-Cookie").Should().Contain(c => c.StartsWith($"{AuthEndpoints.SessionCookieName}=;"));
+        response.Headers.GetValues("Set-Cookie").Should().Contain(c => c.StartsWith($"{AuthEndpoints.SessionCookieName}=;", StringComparison.Ordinal));
         _components.ProxiedAuthorizations.Should().BeEmpty();
     }
 
@@ -498,7 +527,7 @@ public sealed class BffAccessTests
     {
         TestLog.Arrange("a BFF that allows two reads a minute, and a signed-in player");
         await using var bff = CreateBff(
-            _redis.GetConnectionString(), _identity.BaseAddress.AbsoluteUri, _components.BaseAddress.AbsoluteUri,
+            TestEnvironment.Redis.GetConnectionString(), _identity.BaseAddress.AbsoluteUri, _components.BaseAddress.AbsoluteUri,
             ("RateLimiting:ReadPermitLimit", "2"));
         using var client = Client(bff, await SeedSessionAsync(bff));
 
@@ -519,7 +548,7 @@ public sealed class BffAccessTests
     {
         TestLog.Arrange("a BFF that allows two reads a minute, and a signed-in player");
         await using var bff = CreateBff(
-            _redis.GetConnectionString(), _identity.BaseAddress.AbsoluteUri, _components.BaseAddress.AbsoluteUri,
+            TestEnvironment.Redis.GetConnectionString(), _identity.BaseAddress.AbsoluteUri, _components.BaseAddress.AbsoluteUri,
             ("RateLimiting:ReadPermitLimit", "2"));
         var secret = await SeedSessionAsync(bff);
         using var page = Client(bff, secret, csrf: false);
@@ -555,7 +584,7 @@ public sealed class BffAccessTests
         TestLog.Assert("the session deleted, the cookie cleared and the refresh token revoked");
         response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
         (await GetSessionAsync(_bff, secret)).Should().BeNull();
-        response.Headers.GetValues("Set-Cookie").Should().Contain(c => c.StartsWith($"{AuthEndpoints.SessionCookieName}=;"));
+        response.Headers.GetValues("Set-Cookie").Should().Contain(c => c.StartsWith($"{AuthEndpoints.SessionCookieName}=;", StringComparison.Ordinal));
         _identity.RevokedTokens.Should().Equal(SessionRefreshToken);
     }
 
@@ -572,7 +601,7 @@ public sealed class BffAccessTests
         TestLog.Assert("signed out here anyway: the session deleted, the cookie cleared");
         response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
         (await GetSessionAsync(_bffWithIdentityDown, secret)).Should().BeNull();
-        response.Headers.GetValues("Set-Cookie").Should().Contain(c => c.StartsWith($"{AuthEndpoints.SessionCookieName}=;"));
+        response.Headers.GetValues("Set-Cookie").Should().Contain(c => c.StartsWith($"{AuthEndpoints.SessionCookieName}=;", StringComparison.Ordinal));
     }
 
     // ── the milestones in the log ────────────────────────────────────────────────────────────────
@@ -760,7 +789,7 @@ public sealed class BffAccessTests
         var callback = await browser.GetAsync(authorized.Headers.Location);
 
         callback.StatusCode.Should().Be(HttpStatusCode.Redirect, await callback.Content.ReadAsStringAsync());
-        return (browser, callback.Headers.GetValues("Set-Cookie").Single(c => c.StartsWith($"{AuthEndpoints.SessionCookieName}=")));
+        return (browser, callback.Headers.GetValues("Set-Cookie").Single(c => c.StartsWith($"{AuthEndpoints.SessionCookieName}=", StringComparison.Ordinal)));
     }
 
     private static bool IsSecure(string setCookie) =>
