@@ -67,7 +67,8 @@ start, naming the key.
 
 | Route | Proxied To |
 |---|---|
-| `/api/players/**` | Identity Service |
+| `/api/players/**` | Identity Service — the players: profiles, names, avatars, the picker |
+| `/api/accounts/**` | Identity Service — the caller's own account (`DELETE /api/accounts/me` closes it) |
 | `/api/conversations/**`, `/api/invites/**` | Chat Service |
 | `/api/sessions/**` | Game Service |
 | `/hubs/notifications/**` | Notification Service (SignalR, negotiation included) |

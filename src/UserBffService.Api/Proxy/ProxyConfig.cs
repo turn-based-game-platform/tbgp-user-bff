@@ -23,6 +23,8 @@ public static class ProxyConfig
         var routes = new List<RouteConfig>
         {
             Route("identity", "/api/players/{**catch-all}", "identity", stripPrefix: "/api"),
+            // The caller's own account — closing it — apart from the player: the Identity Service's /accounts.
+            Route("identity", "/api/accounts/{**catch-all}", "identity-accounts", stripPrefix: "/api"),
             // An avatar's upload is the one body past the platform's default: the literal path outranks the catch-all.
             new RouteConfig
             {

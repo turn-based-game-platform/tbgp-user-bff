@@ -20,6 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `General.UpstreamFailure`) — the BFF took five minutes.
 - **One refresh per session at a time:** the parallel calls of a page whose token is due wait for the one refresh the
   first started; the lock that held them was kept per session for the process's whole life.
+- **The account's own routes reach the Identity Service** (`/api/accounts/**`): closing one's own account moved there,
+  `DELETE /api/accounts/me`, from `/api/players/me`. The profiles behind `/api/players/**` carry one id, the account's,
+  a nickname and an optional display name.
 
 ### Dependencies
 

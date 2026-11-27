@@ -155,6 +155,25 @@ public sealed class BffAccessTests
         _components.ProxiedAuthorizations.Should().BeEmpty();
     }
 
+    // ── the player's own account ─────────────────────────────────────────────────────────────────
+
+    // The account lives apart from the player: closing one's own is the Identity Service's /accounts/me, not a player's
+    // route.
+    [Test]
+    public async Task ClosingOnesOwnAccount_ShouldReachTheIdentityService_WithTheSessionsToken()
+    {
+        TestLog.Arrange("a signed-in player");
+        using var client = Client(await SeedSessionAsync());
+
+        TestLog.Act("the player closes their own account");
+        var response = await client.DeleteAsync("/api/accounts/me");
+
+        TestLog.Assert("the Identity Service's /accounts/me was reached with the session's token");
+        response.StatusCode.Should().Be(HttpStatusCode.NoContent, await response.Content.ReadAsStringAsync());
+        _components.ProxiedPaths.Should().Equal("/accounts/me");
+        _components.ProxiedAuthorizations.Should().Equal($"Bearer {SessionAccessToken}");
+    }
+
     // ── the avatar, read by an <img> ─────────────────────────────────────────────────────────────
 
     [Test]

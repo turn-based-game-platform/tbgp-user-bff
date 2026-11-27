@@ -65,7 +65,7 @@ The only entry point for the user SPA. Holds OAuth tokens server-side (Redis), e
 | `POST` | `/logout` | Delete session + revoke + clear cookie |
 | `GET` | `/api/platform/version` | The platform (bundle) version from `Platform:Version`; a session required |
 | `GET` | `/version`, `/health`, `/ready` | This BFF's own build version + probes (the image's `HEALTHCHECK` runs the BFF with `--healthcheck`, which asks its `/ready` — `ReadinessProbe`, the first statement of `Program.cs`) |
-| `*` | `/api/players/**`, `/api/conversations/**`, `/api/invites/**`, `/api/sessions/**`, `/hubs/notifications/**` | YARP proxy |
+| `*` | `/api/players/**`, `/api/accounts/**`, `/api/conversations/**`, `/api/invites/**`, `/api/sessions/**`, `/hubs/notifications/**` | YARP proxy (`/api/players/**` → Identity `/players/**` — the player; `/api/accounts/**` → Identity `/accounts/**` — the caller's own account) |
 | `GET` | `/avatars/{id}?size=&v=` | YARP proxy → Identity `GET /players/{id}/avatar` (a session, no `X-CSRF`, its own limit) |
 
 ## Commits & versioning
