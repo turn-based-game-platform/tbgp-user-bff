@@ -11,11 +11,26 @@ namespace TurnBasedGame.UserBffService.Api.Proxy;
 /// </summary>
 public static class ProxyConfig
 {
+    /// <summary>
+    /// The largest body of an avatar's upload, in bytes: the Identity Service's own limit of that route — the largest
+    /// picture (512 KB) and room for its form — so the BFF lets through what the service takes. Every other route keeps
+    /// the platform's default.
+    /// </summary>
+    public const long AvatarUploadBytes = 528 * 1024;
+
     public static (IReadOnlyList<RouteConfig> Routes, IReadOnlyList<ClusterConfig> Clusters) Build(UserBffOptions options)
     {
         var routes = new List<RouteConfig>
         {
             Route("identity", "/api/players/{**catch-all}", "identity", stripPrefix: "/api"),
+            // An avatar's upload is the one body past the platform's default: the literal path outranks the catch-all.
+            new RouteConfig
+            {
+                RouteId = "identity-avatar-upload",
+                ClusterId = "identity",
+                Match = new RouteMatch { Path = "/api/players/me/avatar", Methods = [HttpMethods.Put] },
+                MaxRequestBodySize = AvatarUploadBytes
+            }.WithTransformPathRemovePrefix("/api"),
             Route("chat", "/api/conversations/{**catch-all}", "chat-conversations", stripPrefix: "/api"),
             Route("chat", "/api/invites/{**catch-all}", "chat-invites", stripPrefix: "/api"),
             Route("game", "/api/sessions/{**catch-all}", "game", stripPrefix: "/api"),

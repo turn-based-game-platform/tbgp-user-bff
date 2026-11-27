@@ -7,6 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-11-27
+
+### Security
+
+- **A request's body is bounded:** at most 64 KB on any route (the platform's default, which was Kestrel's own, about
+  28.6 MB), past it a 413 as it is read; an avatar's upload takes 528 KB — the Identity Service's own limit of that
+  route, the largest picture and its form.
+
+### Added
+
+- **A release page on GitHub for every version:** the main pipeline publishes it after the tag — the version's section of this changelog, the image by digest and the changes since the version before. A version without a section here stops the run before anything is published.
+- **The platform's shared checks hold every project** (`Platform.Shared.Build`, a global package reference): the .NET
+  analyzers as errors, the banned APIs (the clock read directly among them), the reference checks, the audit of
+  vulnerable packages. Every pull request is read by gitleaks too: secrets and the platform's text rules, over its
+  commits.
+
+### Changed
+
+- **The time is the BFF's clock** (`TimeProvider`): whether a session's access token is near its expiry, and the
+  expiry assumed when a token response names none, are read from the registered clock, not from the machine's directly.
+
+### Dependencies
+
+- Bumped `Platform.Shared.*` to **1.30.0**, past 1.29.0 and 1.28.0 (the request body limit): the probes are logged at
+  Debug; nothing in this BFF's code changes.
+- **One .NET SDK, pinned by `global.json`** (10.0.404), locally, in CI and in the image: the runner image also carries
+  a newer SDK, which `dotnet` took without the file — its analyzers differ from the ones a developer runs.
+
 ## [0.5.0] - 2026-11-21
 
 ### Added
@@ -125,7 +153,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **Reports platform release 0.3.0** at `GET /api/platform/version` (`Platform:Version` was 0.2.0). Platform 0.3.0 is the virtual release that bundles the server-authoritative game redesign with the realtime per-player push; its authoritative record is the platform BOM (`release-train.md` in the architecture docs), which moved there from the aggregator root.
+- **Reports platform release 0.3.0** at `GET /api/platform/version` (`Platform:Version` was 0.2.0). Platform 0.3.0 is the virtual release that bundles the server-authoritative game redesign with the realtime per-player push; its authoritative record is the platform's bill of materials.
 
 ## [0.2.1] - 2026-10-27
 
@@ -141,7 +169,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **Platform version endpoint** `GET /api/platform/version` (anonymous) — returns the turn-based-game-platform release version (the product bundle) for the SPA to show in its corner. Separate from the BFF's own build version at `/version`; the value comes from the `Platform:Version` config (source of truth: `RELEASE-TRAIN.md`).
+- **Platform version endpoint** `GET /api/platform/version` (anonymous) — returns the turn-based-game-platform release version (the product bundle) for the SPA to show in its corner. Separate from the BFF's own build version at `/version`; the value comes from the `Platform:Version` config (source of truth: the platform's release manifest).
 
 ### Dependencies
 
