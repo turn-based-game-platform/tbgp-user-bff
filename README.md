@@ -21,12 +21,11 @@ Backend-for-Frontend for the Turn-Based Game Platform user SPA. A thin YARP reve
 
 ## Architecture
 
-A BFF is a thin proxy — **single project**, no Domain/Application/Infrastructure layers. It stitches no domain data together: the SPA composes its screens from the ordinary routes.
+A BFF is a thin proxy — **single project**, no Domain/Application/Infrastructure layers. It stitches no domain data together: the SPA composes its screens from the ordinary routes. Its mechanics — the sign-in, the session, the token's refresh and propagation, CSRF, the sign-out, the key ring — are the platform's package `Platform.Shared.Bff`; what is here is this BFF's own.
 
 | Folder | Responsibility |
 |---|---|
-| `Auth/` | OpenIddict client flow, Redis session store, token refresh/revoke, login/logout endpoints |
-| `Proxy/` | YARP routes/clusters, the step obtaining the session's token, Bearer token propagation transform |
+| `Proxy/` | YARP routes and clusters, the avatars' limit of reads |
 | `Versioning/` | `/api/platform/version` (the platform release version for the SPA) |
 
 ## Auth Flow
@@ -36,7 +35,7 @@ A BFF is a thin proxy — **single project**, no Domain/Application/Infrastructu
 3. BFF stores tokens in **Redis** under the SHA-256 of a new random secret (sliding expiration 1h); the session's own id is a UUIDv7, the value the logs carry
 4. Browser gets only the secret, in an `HttpOnly + SameSite=Strict` cookie, `Secure` when the BFF's public address is https
 5. BFF attaches `Bearer` access token to downstream calls (YARP transform)
-6. Silent refresh: BFF uses refresh token when access token nears expiry
+6. Silent refresh: BFF uses refresh token when access token nears expiry — one refresh per session at a time; the expiry is the token response's `expires_in`, else the token's own `exp`, never assumed
 7. Logout: BFF deletes Redis session + calls `/connect/revoke` + clears cookie
 
 The state of a sign-in, between `/login` and `/signin-oidc`, is protected by ASP.NET Core Data Protection, whose key ring

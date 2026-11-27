@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Options;
+using Platform.Shared.Bff;
 
 namespace TurnBasedGame.UserBffService.Api.Versioning;
 
@@ -13,7 +14,7 @@ public static class PlatformVersionEndpoints
 {
     public static IEndpointRouteBuilder MapPlatformReleaseVersionEndpoints(this IEndpointRouteBuilder app)
     {
-        app.MapGet("/api/platform/version", (IOptions<PlatformOptions> options) =>
+        app.MapGet("/api/platform/version", (IOptions<PlatformReleaseOptions> options) =>
                 Results.Ok(new PlatformReleaseDto(options.Value.Version)))
             .WithTags("Version");
         return app;
