@@ -12,8 +12,8 @@ namespace TurnBasedGame.UserBffService.Tests;
 
 /// <summary>
 /// A stand-in for the services behind the proxy, on a real port: the Identity Service's <c>GET /players/me</c>, its
-/// picker and its avatar read, and the Notification Service's hub negotiation, each recording the Authorization header
-/// the proxy forwarded and the path it reached.
+/// picker, its avatar read and the closing of one's own account (<c>DELETE /accounts/me</c>), and the Notification
+/// Service's hub negotiation, each recording the Authorization header the proxy forwarded and the path it reached.
 /// </summary>
 public sealed class FakeComponents : IAsyncDisposable
 {
@@ -83,6 +83,13 @@ public sealed class FakeComponents : IAsyncDisposable
             ProxiedPaths.Enqueue($"{request.Path}{request.QueryString}");
             response.Headers.CacheControl = AvatarCacheControl;
             return Results.Bytes(Avatar, "image/webp");
+        });
+
+        _app.MapDelete("/accounts/me", (HttpRequest request) =>
+        {
+            ProxiedAuthorizations.Enqueue(request.Headers.Authorization.ToString());
+            ProxiedPaths.Enqueue($"{request.Path}{request.QueryString}");
+            return Results.NoContent();
         });
 
         _app.MapPost("/hubs/notifications/negotiate", (HttpRequest request) =>

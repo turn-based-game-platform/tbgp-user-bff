@@ -7,7 +7,7 @@ namespace TurnBasedGame.UserBffService.Api.Proxy;
 /// Builds YARP route/cluster configuration for the User BFF. Routes proxy to the
 /// Identity/Chat/Game services and the Notification SignalR hub; nothing reaches the
 /// object storage — an avatar is read through the Identity Service at <c>/avatars/{id}</c>.
-/// The Bearer access token is attached downstream by the <see cref="TokenPropagationTransform"/>.
+/// The platform's BFF package attaches the session's access token to every proxied request.
 /// </summary>
 public static class ProxyConfig
 {
@@ -23,6 +23,8 @@ public static class ProxyConfig
         var routes = new List<RouteConfig>
         {
             Route("identity", "/api/players/{**catch-all}", "identity", stripPrefix: "/api"),
+            // The caller's own account — closing it — apart from the player: the Identity Service's /accounts.
+            Route("identity", "/api/accounts/{**catch-all}", "identity-accounts", stripPrefix: "/api"),
             // An avatar's upload is the one body past the platform's default: the literal path outranks the catch-all.
             new RouteConfig
             {
