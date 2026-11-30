@@ -96,6 +96,24 @@ public sealed class AccountSessionsEndTests
         (await SessionOfAsync(stranger)).Should().NotBeNull();
     }
 
+    [Test]
+    public async Task ChangedSignInCredentials_ShouldEndEverySessionOfTheAccount_AndNoOther()
+    {
+        TestLog.Arrange("an account signed in on two browsers, another account on a third");
+        var account = Guid.CreateVersion7();
+        var first = await SeedSessionAsync(account);
+        var second = await SeedSessionAsync(account);
+        var stranger = await SeedSessionAsync(Guid.CreateVersion7());
+
+        TestLog.Act("the account's password changes at the Identity Service");
+        await _harness.Bus.Publish(new AccountCredentialsChangedEvent { AccountId = account });
+
+        TestLog.Assert("both of its sessions are gone, the other account's is kept");
+        (await Eventually.TrueAsync(async () => await SessionOfAsync(first) is null)).Should().BeTrue();
+        (await SessionOfAsync(second)).Should().BeNull();
+        (await SessionOfAsync(stranger)).Should().NotBeNull();
+    }
+
     /// <summary>A session of <paramref name="account"/>, put straight into the BFF's store as the sign-in would; its secret.</summary>
     private async Task<string> SeedSessionAsync(Guid account)
     {
