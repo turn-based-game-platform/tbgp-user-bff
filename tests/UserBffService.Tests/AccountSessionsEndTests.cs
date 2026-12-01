@@ -126,7 +126,8 @@ public sealed class AccountSessionsEndTests
             AccessToken = "access-of-the-session",
             RefreshToken = "refresh-of-the-session",
             AccessTokenExpiresAtUtc = DateTimeOffset.UtcNow.AddHours(1),
-            UserId = account.ToString()
+            UserId = account.ToString(),
+            SignedInAtUtc = DateTimeOffset.UtcNow
         });
         return secret;
     }
