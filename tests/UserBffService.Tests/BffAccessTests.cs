@@ -163,7 +163,7 @@ public sealed class BffAccessTests
     // A client's types come from it: each of the BFF's own routes names its success's body and answers its errors as the
     // platform's problem. The proxied routes are the services' own, each described in its service's document.
     [Test]
-    public async Task TheApiDocument_ShouldNameEveryAnswer()
+    public async Task TheDocument_ShouldNameEveryAnswer()
     {
         using var client = Client();
 
