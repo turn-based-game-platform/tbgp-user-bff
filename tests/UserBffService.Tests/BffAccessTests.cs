@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Testing;
 using Platform.Shared.Bff;
 using Platform.Shared.Testing;
+using Platform.Shared.Web;
 using StackExchange.Redis;
 using TurnBasedGame.UserBffService.Api;
 
@@ -84,7 +85,7 @@ public sealed class BffAccessTests
         response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
     }
 
-    // The API document where the deployment publishes it — this host does.
+    // The test host publishes the API document, as a deployment that turns it on does.
     [Test]
     public void TheRoutesAnyoneMayCall_ShouldBeTheSignInFlowTheProbesAndTheApiDocument()
     {
@@ -340,7 +341,7 @@ public sealed class BffAccessTests
             builder.UseSetting("RabbitMQ:Host", TestBroker.UnreachableHost);
             builder.UseSetting("Platform:Version", PlatformVersion);
             // Published as a deployment publishes it, for the test that reads it.
-            builder.UseSetting("Diagnostics:ApiDocument", "true");
+            builder.UseSetting($"{DiagnosticsOptions.SectionName}:{nameof(DiagnosticsOptions.ApiDocument)}", "true");
             foreach (var (key, value) in settings)
             {
                 builder.UseSetting(key, value);
