@@ -286,6 +286,26 @@ public sealed class BffAccessTests
         read.StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
+    [Test]
+    public async Task AvatarReads_ShouldBeLimitedPerPlayer()
+    {
+        TestLog.Arrange("a BFF that allows two reads a minute, and two signed-in players");
+        await using var bff = CreateBff(("RateLimiting:ReadPermitLimit", "2"));
+        using var spender = Client(bff, await SeedSessionAsync(bff), csrf: false);
+        using var other = Client(bff, await SeedSessionAsync(bff), csrf: false);
+        var avatar = $"/avatars/{Guid.CreateVersion7()}?size=64";
+
+        TestLog.Act("one player reads avatars three times, then the other reads one");
+        await spender.GetAsync(avatar);
+        await spender.GetAsync(avatar);
+        var spent = await spender.GetAsync(avatar);
+        var others = await other.GetAsync(avatar);
+
+        TestLog.Assert("the first is refused its third, the other's budget is whole");
+        await spent.ShouldBeProblemAsync(HttpStatusCode.TooManyRequests, "General.TooManyRequests");
+        others.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
     // ── a query stays out of the log ─────────────────────────────────────────────────────────────
 
     // A query is the player's: a search's text, an avatar's version, the hub's connection. The log names a request by

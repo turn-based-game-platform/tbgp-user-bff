@@ -15,7 +15,7 @@ Backend-for-Frontend for the Turn-Based Game Platform user SPA. A thin YARP reve
 - **Proxy:** YARP 2.3
 - **Auth:** OpenIddict client (Authorization Code + PKCE) against the Identity Service
 - **Sessions:** Redis (an idle time the player's own requests renew, server-side token storage)
-- **Rate limiting:** fixed windows on `/api`, writes and reads each with a limit of their own (`RateLimiting` section); avatar reads have a budget of their own, as large as the API's reads
+- **Rate limiting:** fixed windows on `/api`, writes and reads each with a limit of their own (`RateLimiting` section); avatar reads have a budget of their own per player, as large as the API's reads
 - **Logging:** Serilog (console + Seq)
 - **Testing:** NUnit 4, FluentAssertions 7, Testcontainers (Redis), MassTransit's test harness (the bus in memory)
 
