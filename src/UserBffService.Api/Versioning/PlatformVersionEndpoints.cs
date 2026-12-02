@@ -15,7 +15,7 @@ public static class PlatformVersionEndpoints
     public static IEndpointRouteBuilder MapPlatformReleaseVersionEndpoints(this IEndpointRouteBuilder app)
     {
         app.MapGet("/api/platform/version", (IOptions<PlatformReleaseOptions> options) =>
-                Results.Ok(new PlatformReleaseDto(options.Value.Version)))
+                TypedResults.Ok(new PlatformReleaseDto(options.Value.Version)))
             .WithTags("Version");
         return app;
     }

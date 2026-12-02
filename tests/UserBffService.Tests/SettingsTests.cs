@@ -4,8 +4,9 @@ namespace TurnBasedGame.UserBffService.Tests;
 
 /// <summary>
 /// The committed settings hold only the BFF's behaviour: the services behind it, the identity provider, its own public
-/// address, its client secret, Redis and Seq are the deployment's environment, which comes from its environment file,
-/// and the platform's version is the release's, which its compose file gives.
+/// address, its client secret, Redis, Seq and what it shows a developer (<c>Diagnostics</c>: the API document, an error's
+/// stack) are the deployment's environment, which comes from its environment file, and the platform's version is the
+/// release's, which its compose file gives.
 /// </summary>
 [TestFixture]
 public sealed class SettingsTests
