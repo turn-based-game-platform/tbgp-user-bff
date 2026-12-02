@@ -27,7 +27,7 @@ public sealed class BffAccessTests
 {
     private const string ClosedPort = "http://127.0.0.1:9";
     private const string PlatformVersion = "9.9.9";
-    private const string SessionAccessToken = "access-of-the-session";
+    private const string SessionAccessToken = UserBff.SessionAccessToken;
 
     private FakeIdentityServer _identity = null!;
     private FakeComponents _components = null!;
@@ -378,23 +378,7 @@ public sealed class BffAccessTests
         return client;
     }
 
-    private Task<string> SeedSessionAsync() => SeedSessionAsync(_bff);
+    private Task<string> SeedSessionAsync() => UserBff.SeedSessionAsync(_bff);
 
-    /// <summary>A signed-in player's session, put straight into the BFF's store with a fresh access token; its secret.</summary>
-    private static async Task<string> SeedSessionAsync(WebApplicationFactory<Program> bff)
-    {
-        var secret = SessionSecret.Create();
-        using var scope = bff.Services.CreateScope();
-        await scope.ServiceProvider.GetRequiredService<ISessionStore>().SaveAsync(new BffSession
-        {
-            SessionId = Guid.CreateVersion7().ToString("N"),
-            StoreKey = SessionSecret.StoreKeyOf(secret),
-            AccessToken = SessionAccessToken,
-            RefreshToken = "refresh-of-the-session",
-            AccessTokenExpiresAtUtc = DateTimeOffset.UtcNow.AddHours(1),
-            UserId = Guid.CreateVersion7().ToString(),
-            SignedInAtUtc = DateTimeOffset.UtcNow
-        });
-        return secret;
-    }
+    private static Task<string> SeedSessionAsync(WebApplicationFactory<Program> bff) => UserBff.SeedSessionAsync(bff);
 }
