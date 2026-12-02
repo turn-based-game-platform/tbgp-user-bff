@@ -13,7 +13,7 @@ The only entry point for the user SPA. Holds OAuth tokens server-side (Redis), e
   storage, the platform JSON policy), the silent refresh, the CSRF header, the sign-out, the key ring, the release
   version; it brings YARP 2.3
 - **Proxy:** YARP — this BFF's routes and clusters in code (`Proxy/ProxyConfig.cs`)
-- **Rate limiting:** `AddPlatformRateLimiting` (Platform.Shared.Web) — fixed windows on `/api`, writes and reads each with a limit of their own, the `RateLimiting` section; avatar reads — a policy of their own (`Proxy/AvatarReads.cs`), as large as the API's reads
+- **Rate limiting:** `AddPlatformRateLimiting` (Platform.Shared.Web) — fixed windows on `/api`, writes and reads each with a limit of their own, the `RateLimiting` section; avatar reads — a policy of their own per player (`Proxy/AvatarReads.cs`, the player read by the platform's `TokenSubject.Of`), as large as the API's reads
 - **Logging:** Serilog (console + Seq)
 - **Testing:** NUnit 4, FluentAssertions 7, Testcontainers (Redis — the platform's `TestImages`), `Platform.Shared.Testing` (`FakeIdentityServer`, the OIDC authority; `RouteAccess`, `ShouldBeNone`, `ShouldBeProblemAsync` — an error answer's status, code and trace id; `ApiDocumentChecks` — the API document names every answer), `Microsoft.Extensions.Diagnostics.Testing` (`FakeLogger`, for the lines a query must stay out of), MassTransit's test harness (the bus in memory, for `AccountSessionsEndTests`)
 
