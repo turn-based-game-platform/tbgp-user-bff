@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Testing;
 using Platform.Shared.Bff;
 using Platform.Shared.Testing;
+using Platform.Shared.Web;
 using StackExchange.Redis;
 using TurnBasedGame.UserBffService.Api;
 
@@ -84,13 +85,15 @@ public sealed class BffAccessTests
         response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
     }
 
+    // The test host publishes the API document, as a deployment that turns it on does.
     [Test]
-    public void TheRoutesAnyoneMayCall_ShouldBeTheSignInFlowAndTheProbes()
+    public void TheRoutesAnyoneMayCall_ShouldBeTheSignInFlowTheProbesAndTheApiDocument()
     {
         var open = RouteAccess.Of(_bff.Services).Where(route => route.Anonymous).Select(route => route.Route);
 
         open.Should().BeEquivalentTo(
-            "GET /login", "GET /signin-oidc", "POST /logout", "GET /signout-callback-oidc", "GET /health", "GET /ready", "GET /version");
+            "GET /login", "GET /signin-oidc", "POST /logout", "GET /signout-callback-oidc", "GET /health", "GET /ready", "GET /version",
+            "GET /openapi/{documentName}.json");
     }
 
     // ── the names a deployment already holds ─────────────────────────────────────────────────────
@@ -154,6 +157,20 @@ public sealed class BffAccessTests
 
         await response.ShouldBeProblemAsync(HttpStatusCode.NotFound, "General.NotFound");
         _components.ProxiedAuthorizations.Should().BeEmpty();
+    }
+
+    // ── the API document ─────────────────────────────────────────────────────────────────────────
+
+    // A client's types come from it: each of the BFF's own routes names its success's body and answers its errors as the
+    // platform's problem. The proxied routes are the services' own, each described in its service's document.
+    [Test]
+    public async Task TheDocument_ShouldNameEveryAnswer()
+    {
+        using var client = Client();
+
+        var document = await ApiDocumentChecks.ReadAsync(client);
+
+        ApiDocumentChecks.ProblemsOf(document).ShouldBeNone();
     }
 
     // ── the player's own account ─────────────────────────────────────────────────────────────────
@@ -323,6 +340,8 @@ public sealed class BffAccessTests
             builder.UseSetting("Bff:PostLogoutRedirectUri", "https://localhost/signout-callback-oidc");
             builder.UseSetting("RabbitMQ:Host", TestBroker.UnreachableHost);
             builder.UseSetting("Platform:Version", PlatformVersion);
+            // Published as a deployment publishes it, for the test that reads it.
+            builder.UseSetting($"{DiagnosticsOptions.SectionName}:{nameof(DiagnosticsOptions.ApiDocument)}", "true");
             foreach (var (key, value) in settings)
             {
                 builder.UseSetting(key, value);
@@ -373,7 +392,8 @@ public sealed class BffAccessTests
             AccessToken = SessionAccessToken,
             RefreshToken = "refresh-of-the-session",
             AccessTokenExpiresAtUtc = DateTimeOffset.UtcNow.AddHours(1),
-            UserId = Guid.CreateVersion7().ToString()
+            UserId = Guid.CreateVersion7().ToString(),
+            SignedInAtUtc = DateTimeOffset.UtcNow
         });
         return secret;
     }

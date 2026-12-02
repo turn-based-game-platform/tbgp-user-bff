@@ -7,6 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-02
+
+### Added
+
+- **What an account signs in with changed ends its sessions here:** on the Identity Service's
+  `identity-service.account-credentials-changed` (a password changed or reset, an e-mail address changed) every session
+  of the account ends at once, as on a ban or a closed account — its next request is a 401.
+
+### Changed
+
+- **Only the player's own requests keep a session alive:** a request the app makes by itself carries `X-Background: 1`
+  (a refresh on a timer, the hub's negotiation) and, like the hub's connection and a token's refresh, leaves the
+  session's idle time running — every request renewed it. The idle time is still an hour, and there is no cap from the
+  sign-in.
+- **The API document names every answer:** `/api/platform/version` its body's type (`PlatformReleaseDto`), the sign-in's
+  routes their redirects, every error the platform's problem. It is published, with the page that reads it, where the
+  deployment says so (`Diagnostics:ApiDocument`) — it was in Development.
+
+### Dependencies
+
+- Bumped `TurnBasedGame.Contracts` to **1.3.0**: the event of what an account signs in with changed (only added).
+- Bumped `Platform.Shared.*` to **1.34.0**, past 1.33.1 — breaking: reading a session renews nothing, a person's request
+  does (above); the services behind the proxy no longer get the browser's cookies, the session's secret among them; the
+  API document and an error's stack are the deployment's settings (`Diagnostics:ApiDocument`, `Diagnostics:StackTraces`),
+  off without them; the environment file and the Seq sink are no longer required in Production — a deployment without
+  its environment stops at the first key it misses; the request log writes only the levels `Logging:LogLevel` lets
+  through, so at the default of Information a probe that answers is no longer written. The commit `/version` reports is
+  read by the SDK's own Source Link: the repository's step that asked git for it is gone, and a test holds the stamp.
+
 ## [0.7.0] - 2026-11-29
 
 ### Changed
