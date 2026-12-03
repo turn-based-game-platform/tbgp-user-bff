@@ -93,7 +93,8 @@ public sealed class BffAccessTests
 
         open.Should().BeEquivalentTo(
             "GET /login", "GET /signin-oidc", "POST /logout", "GET /signout-callback-oidc", "GET /health", "GET /ready", "GET /version",
-            "GET /openapi/{documentName}.json");
+            "GET /openapi/{documentName}.json",
+            "GET /scalar/{documentName?}", "GET /scalar/scalar.js", "GET /scalar/scalar.aspnetcore.js", "GET /scalar/favicon.svg");
     }
 
     // ── the names a deployment already holds ─────────────────────────────────────────────────────
@@ -161,12 +162,14 @@ public sealed class BffAccessTests
 
     // ── the API document ─────────────────────────────────────────────────────────────────────────
 
-    // A client's types come from it: each of the BFF's own routes names its success's body and answers its errors as the
-    // platform's problem. The proxied routes are the services' own, each described in its service's document.
+    // A client's types come from it, in the platform's one form: the BFF's own routes, and the proxied ones read from the
+    // services' documents — so every service the proxy carries publishes one here.
     [Test]
-    public async Task TheDocument_ShouldNameEveryAnswer()
+    public async Task TheDocument_ShouldKeepThePlatformsForm()
     {
-        using var client = Client();
+        var services = _components.BaseAddress.AbsoluteUri;
+        await using var bff = CreateBff(("Bff:ChatUrl", services), ("Bff:GameUrl", services));
+        using var client = Client(bff);
 
         var document = await ApiDocumentChecks.ReadAsync(client);
 

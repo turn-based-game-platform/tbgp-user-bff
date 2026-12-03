@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Platform.Shared.Testing;
+using Platform.Shared.Web;
 
 namespace TurnBasedGame.UserBffService.Tests;
 
@@ -34,6 +35,12 @@ public sealed class FakeComponents(WebApplication app) : FakeServer(app)
 
     protected override void MapEndpoints()
     {
+        // The services' API documents, which the BFF's own reads: none names an operation — the BFF's document is checked
+        // for its own routes here, the services' are proven to merge in the platform's package.
+        App.MapGet(OpenApiExtensions.DocumentPath, () => Results.Text(
+            """{ "openapi": "3.1.1", "info": { "title": "A service", "version": "1.0.0" }, "paths": { } }""",
+            "application/json"));
+
         App.MapGet("/players/me", (HttpRequest request) =>
         {
             var authorization = request.Headers.Authorization.ToString();

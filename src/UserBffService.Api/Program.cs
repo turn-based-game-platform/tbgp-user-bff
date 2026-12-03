@@ -28,8 +28,15 @@ try
 
     builder.UsePlatformSerilog();
 
-    builder.Services.AddEndpointsApiExplorer();
-    builder.Services.AddPlatformOpenApi();
+    builder.Services.AddOpenApi(options => options.UsePlatformDocument(
+        "Player app's BFF",
+        "Everything the player app calls: its sign-in and sign-out, the platform's release, and every route of the services " +
+        "the BFF proxies, under the paths the app calls them by — each asking for the session's cookie and, under /api, " +
+        "the CSRF header.",
+        new Dictionary<string, string>
+        {
+            [PlatformVersionEndpoints.Tag] = "The platform's release the app runs on, for the app to show."
+        }));
 
     // The one platform JSON policy for every channel here — HTTP and the server-side session store.
     builder.Services.AddPlatformJson();

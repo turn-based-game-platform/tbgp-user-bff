@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.Extensions.Options;
 using Platform.Shared.Bff;
 
@@ -11,14 +12,22 @@ namespace TurnBasedGame.UserBffService.Api.Versioning;
 /// </summary>
 public static class PlatformVersionEndpoints
 {
+    /// <summary>The tag of the platform's release in the API document.</summary>
+    public const string Tag = "Release";
+
     public static IEndpointRouteBuilder MapPlatformReleaseVersionEndpoints(this IEndpointRouteBuilder app)
     {
-        app.MapGet("/api/platform/version", (IOptions<PlatformReleaseOptions> options) =>
-                TypedResults.Ok(new PlatformReleaseDto(options.Value.Version)))
-            .WithTags("Version");
+        app.MapGet("/api/platform/version", GetPlatformRelease)
+            .WithName(nameof(GetPlatformRelease))
+            .WithTags(Tag);
         return app;
     }
+
+    /// <summary>Read the platform's release the app runs on</summary>
+    internal static Ok<PlatformReleaseDto> GetPlatformRelease(IOptions<PlatformReleaseOptions> options) =>
+        TypedResults.Ok(new PlatformReleaseDto(options.Value.Version));
 }
 
-/// <summary>The platform release version served to the player SPA.</summary>
+/// <summary>The platform's release the player app runs on.</summary>
+/// <param name="PlatformVersion">The release's version (<c>0.4.5</c>), the same for every component shipped with it.</param>
 public sealed record PlatformReleaseDto(string PlatformVersion);
