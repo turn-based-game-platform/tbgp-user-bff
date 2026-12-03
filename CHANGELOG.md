@@ -15,11 +15,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Dependencies
 
-- **Platform.Shared 1.37.0** (breaking), past 1.36.0: the API document says everything the player app calls — the BFF's
-  own routes and every route the proxy carries, read from the services' documents under the paths the app calls, each
-  asking for the session's cookie and `X-CSRF` — in the platform's one form, which its test holds; its page is Scalar at
-  `/scalar/v1`, sending nothing outward, where it was Swagger UI at `/swagger`, and calls every route with the app's
-  session. The platform's release is `GetPlatformRelease` under the tag `Release` (was `Version`), its body the schema
+- **Platform.Shared 1.37.1** (1.37.0 breaking), past 1.36.0: the API document says everything the player app calls —
+  the BFF's own routes and every route the proxy carries, read from the services' documents under the paths the app
+  calls, each asking for the session's cookie and `X-CSRF` — in the platform's one form, which its test holds; its page
+  is Scalar at `/scalar/v1`, sending nothing outward, where it was Swagger UI at `/swagger`, and calls every route with
+  the app's session. The platform's release is `GetPlatformRelease` under the tag `Release` (was `Version`), its body the schema
   `PlatformRelease`.
 - **Platform.Shared 1.36.0**, past 1.35.0: a request to `/api` with no client address is refused rather than counted
   under one budget every such request shared (a host on Kestrel always has an address); the packages describe their
