@@ -15,7 +15,7 @@ Backend-for-Frontend for the Turn-Based Game Platform user SPA. A thin YARP reve
 - **Proxy:** YARP 2.3
 - **Auth:** OpenIddict client (Authorization Code + PKCE) against the Identity Service
 - **Sessions:** Redis (an idle time the player's own requests renew, server-side token storage)
-- **Rate limiting:** fixed windows on `/api`, writes and reads each with a limit of their own (`RateLimiting` section); avatar reads have a budget of their own, as large as the API's reads
+- **Rate limiting:** fixed windows on `/api`, writes and reads each with a limit of their own (`RateLimiting` section); avatar reads have a budget of their own per player, as large as the API's reads
 - **Logging:** Serilog (console + Seq)
 - **Testing:** NUnit 4, FluentAssertions 7, Testcontainers (Redis), MassTransit's test harness (the bus in memory)
 
@@ -64,8 +64,9 @@ start, naming the key — a deployment without its environment file stops at the
 | `Bff:ClientSecret` | The OpenIddict client's secret at the identity provider |
 | `Platform:Version` | The platform's version, which `GET /api/platform/version` reports — the release's (`Platform__Version` in its compose file), not this BFF's |
 | `Serilog:WriteTo:Seq:Name`, `Serilog:WriteTo:Seq:Args:serverUrl` | The Seq sink (`Seq`) and its address — optional; when named, an absolute http or https address |
-| `Diagnostics:ApiDocument` | `true` publishes the API document (`/openapi/v1.json`) and the page that reads it (`/swagger`), anonymous; off without the key |
+| `Diagnostics:ApiDocument` | `true` publishes the API document (`/openapi/v1.json`) and the page that reads it (`/scalar/v1`, Scalar — nothing sent outward; with the app's session it calls every route as the app does), anonymous; off without the key |
 | `Diagnostics:StackTraces` | `true` puts an exception's stack into its error answer — a developer's setting; off without the key |
+| `Telemetry:Endpoint` | The OpenTelemetry receiver's base address (OTLP over HTTP — Seq's is `http://<seq>/ingest/otlp`): the BFF's spans and metrics go there; nothing is shipped without it |
 | `ForwardedHeaders:KnownNetworks`, `ForwardedHeaders:KnownProxies` | The edge proxies whose `X-Forwarded-*` headers are trusted — behind a proxy that takes TLS off, needed for an https `Bff:RedirectUri` (otherwise every sign-in fails) |
 
 ## Routes

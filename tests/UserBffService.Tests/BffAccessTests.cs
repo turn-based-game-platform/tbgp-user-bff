@@ -27,7 +27,7 @@ public sealed class BffAccessTests
 {
     private const string ClosedPort = "http://127.0.0.1:9";
     private const string PlatformVersion = "9.9.9";
-    private const string SessionAccessToken = "access-of-the-session";
+    private const string SessionAccessToken = UserBff.SessionAccessToken;
 
     private FakeIdentityServer _identity = null!;
     private FakeComponents _components = null!;
@@ -93,7 +93,8 @@ public sealed class BffAccessTests
 
         open.Should().BeEquivalentTo(
             "GET /login", "GET /signin-oidc", "POST /logout", "GET /signout-callback-oidc", "GET /health", "GET /ready", "GET /version",
-            "GET /openapi/{documentName}.json");
+            "GET /openapi/{documentName}.json",
+            "GET /scalar/{documentName?}", "GET /scalar/scalar.js", "GET /scalar/scalar.aspnetcore.js", "GET /scalar/favicon.svg");
     }
 
     // ── the names a deployment already holds ─────────────────────────────────────────────────────
@@ -161,12 +162,14 @@ public sealed class BffAccessTests
 
     // ── the API document ─────────────────────────────────────────────────────────────────────────
 
-    // A client's types come from it: each of the BFF's own routes names its success's body and answers its errors as the
-    // platform's problem. The proxied routes are the services' own, each described in its service's document.
+    // A client's types come from it, in the platform's one form: the BFF's own routes, and the proxied ones read from the
+    // services' documents — so every service the proxy carries publishes one here.
     [Test]
-    public async Task TheDocument_ShouldNameEveryAnswer()
+    public async Task TheDocument_ShouldKeepThePlatformsForm()
     {
-        using var client = Client();
+        var services = _components.BaseAddress.AbsoluteUri;
+        await using var bff = CreateBff(("Bff:ChatUrl", services), ("Bff:GameUrl", services));
+        using var client = Client(bff);
 
         var document = await ApiDocumentChecks.ReadAsync(client);
 
@@ -286,6 +289,26 @@ public sealed class BffAccessTests
         read.StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
+    [Test]
+    public async Task AvatarReads_ShouldBeLimitedPerPlayer()
+    {
+        TestLog.Arrange("a BFF that allows two reads a minute, and two signed-in players");
+        await using var bff = CreateBff(("RateLimiting:ReadPermitLimit", "2"));
+        using var spender = Client(bff, await SeedSessionAsync(bff), csrf: false);
+        using var other = Client(bff, await SeedSessionAsync(bff), csrf: false);
+        var avatar = $"/avatars/{Guid.CreateVersion7()}?size=64";
+
+        TestLog.Act("one player reads avatars three times, then the other reads one");
+        await spender.GetAsync(avatar);
+        await spender.GetAsync(avatar);
+        var spent = await spender.GetAsync(avatar);
+        var others = await other.GetAsync(avatar);
+
+        TestLog.Assert("the first is refused its third, the other's budget is whole");
+        await spent.ShouldBeProblemAsync(HttpStatusCode.TooManyRequests, "General.TooManyRequests");
+        others.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
     // ── a query stays out of the log ─────────────────────────────────────────────────────────────
 
     // A query is the player's: a search's text, an avatar's version, the hub's connection. The log names a request by
@@ -378,23 +401,7 @@ public sealed class BffAccessTests
         return client;
     }
 
-    private Task<string> SeedSessionAsync() => SeedSessionAsync(_bff);
+    private Task<string> SeedSessionAsync() => UserBff.SeedSessionAsync(_bff);
 
-    /// <summary>A signed-in player's session, put straight into the BFF's store with a fresh access token; its secret.</summary>
-    private static async Task<string> SeedSessionAsync(WebApplicationFactory<Program> bff)
-    {
-        var secret = SessionSecret.Create();
-        using var scope = bff.Services.CreateScope();
-        await scope.ServiceProvider.GetRequiredService<ISessionStore>().SaveAsync(new BffSession
-        {
-            SessionId = Guid.CreateVersion7().ToString("N"),
-            StoreKey = SessionSecret.StoreKeyOf(secret),
-            AccessToken = SessionAccessToken,
-            RefreshToken = "refresh-of-the-session",
-            AccessTokenExpiresAtUtc = DateTimeOffset.UtcNow.AddHours(1),
-            UserId = Guid.CreateVersion7().ToString(),
-            SignedInAtUtc = DateTimeOffset.UtcNow
-        });
-        return secret;
-    }
+    private static Task<string> SeedSessionAsync(WebApplicationFactory<Program> bff) => UserBff.SeedSessionAsync(bff);
 }

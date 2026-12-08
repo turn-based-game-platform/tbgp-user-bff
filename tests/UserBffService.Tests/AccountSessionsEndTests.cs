@@ -114,23 +114,8 @@ public sealed class AccountSessionsEndTests
         (await SessionOfAsync(stranger)).Should().NotBeNull();
     }
 
-    /// <summary>A session of <paramref name="account"/>, put straight into the BFF's store as the sign-in would; its secret.</summary>
-    private async Task<string> SeedSessionAsync(Guid account)
-    {
-        var secret = SessionSecret.Create();
-        using var scope = _bff.Services.CreateScope();
-        await scope.ServiceProvider.GetRequiredService<ISessionStore>().SaveAsync(new BffSession
-        {
-            SessionId = Guid.CreateVersion7().ToString("N"),
-            StoreKey = SessionSecret.StoreKeyOf(secret),
-            AccessToken = "access-of-the-session",
-            RefreshToken = "refresh-of-the-session",
-            AccessTokenExpiresAtUtc = DateTimeOffset.UtcNow.AddHours(1),
-            UserId = account.ToString(),
-            SignedInAtUtc = DateTimeOffset.UtcNow
-        });
-        return secret;
-    }
+    /// <summary>A session of <paramref name="account"/>, stored as the sign-in flow would; the secret its cookie would hold.</summary>
+    private Task<string> SeedSessionAsync(Guid account) => UserBff.SeedSessionAsync(_bff, account);
 
     private async Task<BffSession?> SessionOfAsync(string secret)
     {
