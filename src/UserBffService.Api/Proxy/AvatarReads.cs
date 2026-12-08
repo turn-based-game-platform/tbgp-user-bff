@@ -1,7 +1,7 @@
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Options;
-using OpenIddict.Abstractions;
+using Platform.Shared.Kernel.Abstractions;
 using Platform.Shared.Web;
 
 namespace TurnBasedGame.UserBffService.Api.Proxy;
@@ -19,7 +19,7 @@ public static class AvatarReads
     {
         services.AddOptions<RateLimiterOptions>().Configure<IOptions<RateLimitingOptions>>((options, settings) =>
             options.AddPolicy(PolicyName, context => RateLimitPartition.GetFixedWindowLimiter(
-                "avatar:" + context.User.FindFirst(OpenIddictConstants.Claims.Subject)?.Value,
+                "avatar:" + TokenSubject.Of(context.User),
                 _ => new FixedWindowRateLimiterOptions
                 {
                     PermitLimit = settings.Value.ReadPermitLimit,
